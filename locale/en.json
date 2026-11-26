@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MC server console",
+    "description": "Manages one Minecraft server in the right Sidebar: bind a directory (Pumpkin binary / server.jar / start.sh), start, stop and restart the process, send console commands from the input row or the quick-command chips, and follow live output. The panel has five areas — Console, Performance, Errors, Schedule, Settings. The console filters by level, searches (literal or regular expression), keeps ANSI colors, merges runs of three or more identical lines, and shows online and maximum players in parentheses in the status bar. Performance samples CPU, RSS against -Xmx, threads, players and free disk space. Errors groups console failures by plugin and cause (null pointer, scheduler, missing dependency, …) and can open a conversation that hands the grouped failures to an agent. Schedule runs interval, cron, and one-shot jobs that send commands, start/stop/restart the server, archive the worlds, or prompt an agent. Settings collects the switches that change server behavior or use disk. Auto restart, staged shutdown, backup before restart, log persistence and RCON are off by default and must be enabled explicitly; sampling, player polling and error grouping are on by default. The binding, quick commands, settings and jobs live in $DSH_HOME/mc-server-console/state.json; disabling the plugin leaves a running server process running. Adds the mc_server agent tool with the same operations plus status, logs, performance, errors and scheduling.",
+    "detail": "docs/DETAIL.md"
+  }
+}

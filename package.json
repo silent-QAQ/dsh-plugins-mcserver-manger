@@ -1,0 +1,46 @@
+{
+  "name": "@local/mc-server-console",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "description": "Minecraft server console tab for the DSH sidebar: live output with filtering and ANSI colors, performance sampling, error inbox with one-click agent analysis, scheduled jobs, and an opt-in settings panel.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/silent-QAQ/dsh-plugins-mcserver-manger.git"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "minecraft",
+    "server-console",
+    "paper",
+    "pumpkin"
+  ]
+}

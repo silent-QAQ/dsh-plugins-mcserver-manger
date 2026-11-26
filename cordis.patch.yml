@@ -1,0 +1,4 @@
+- insert:
+    - id: mc-server-console
+      name: '@local/mc-server-console'
+      config: {}

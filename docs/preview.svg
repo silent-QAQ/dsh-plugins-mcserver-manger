@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300">
+  <!-- Text-free illustration of the MC server console tab in the right sidebar. -->
+  <!-- Main: the console panel with header, status bar, sub-navigation and console body -->
+  <rect x="32" y="32" width="440" height="236" rx="12" fill="#2b3140"/>
+  <!-- header: status badge, directory label, action buttons -->
+  <rect x="52" y="50" width="88" height="22" rx="11" fill="#3c4456"/>
+  <circle cx="66" cy="61" r="4" fill="#63b35b"/>
+  <rect x="82" y="57" width="46" height="9" rx="4.5" fill="#7c8699"/>
+  <rect x="156" y="57" width="132" height="9" rx="4.5" fill="#565f73"/>
+  <rect x="306" y="49" width="46" height="24" rx="6" fill="#3c4456"/>
+  <rect x="360" y="49" width="46" height="24" rx="6" fill="#3c4456"/>
+  <rect x="414" y="49" width="40" height="24" rx="6" fill="#4a90d9"/>
+  <!-- status bar: players in parentheses, uptime, cpu, memory -->
+  <rect x="52" y="80" width="400" height="16" rx="6" fill="#232837"/>
+  <rect x="58" y="84" width="48" height="8" rx="4" fill="#9aa4b6"/>
+  <rect x="114" y="84" width="40" height="8" rx="4" fill="#565f73"/>
+  <rect x="162" y="84" width="32" height="8" rx="4" fill="#565f73"/>
+  <rect x="202" y="84" width="54" height="8" rx="4" fill="#565f73"/>
+  <!-- sub-navigation: console, performance, errors, schedule, settings -->
+  <rect x="52" y="102" width="54" height="16" rx="5" fill="#3c4456"/>
+  <rect x="56" y="108" width="46" height="6" rx="3" fill="#4a90d9"/>
+  <rect x="52" y="116" width="54" height="2" rx="1" fill="#4a90d9"/>
+  <rect x="112" y="102" width="44" height="16" rx="5" fill="#2f3543"/>
+  <rect x="117" y="108" width="34" height="6" rx="3" fill="#6f7890"/>
+  <rect x="162" y="102" width="42" height="16" rx="5" fill="#2f3543"/>
+  <rect x="167" y="108" width="32" height="6" rx="3" fill="#6f7890"/>
+  <rect x="210" y="102" width="44" height="16" rx="5" fill="#2f3543"/>
+  <rect x="215" y="108" width="34" height="6" rx="3" fill="#6f7890"/>
+  <rect x="260" y="102" width="44" height="16" rx="5" fill="#2f3543"/>
+  <rect x="265" y="108" width="34" height="6" rx="3" fill="#6f7890"/>
+  <!-- console output -->
+  <rect x="52" y="124" width="400" height="72" rx="8" fill="#232837"/>
+  <rect x="66" y="134" width="150" height="7" rx="3.5" fill="#8b94a7"/>
+  <rect x="66" y="150" width="230" height="7" rx="3.5" fill="#6f7890"/>
+  <rect x="66" y="166" width="96" height="7" rx="3.5" fill="#63b35b"/>
+  <rect x="66" y="182" width="196" height="7" rx="3.5" fill="#c96a5a"/>
+  <!-- quick command chips -->
+  <rect x="52" y="204" width="64" height="18" rx="9" fill="#3c4456"/>
+  <rect x="122" y="204" width="76" height="18" rx="9" fill="#3c4456"/>
+  <rect x="204" y="204" width="56" height="18" rx="9" fill="#3c4456"/>
+  <rect x="266" y="204" width="70" height="18" rx="9" fill="#3c4456"/>
+  <!-- command input -->
+  <rect x="52" y="230" width="320" height="20" rx="6" fill="#232837"/>
+  <rect x="64" y="236" width="150" height="8" rx="4" fill="#565f73"/>
+  <rect x="382" y="230" width="70" height="20" rx="6" fill="#4a90d9"/>
+  <!-- close-up: the Pumpkin server block -->
+  <path d="M530 96 L586 124 L530 152 L474 124 Z" fill="#6fae57"/>
+  <path d="M474 124 L530 152 L530 212 L474 184 Z" fill="#4f8a3e"/>
+  <path d="M530 152 L586 124 L586 184 L530 212 Z" fill="#5fa34b"/>
+  <rect x="486" y="232" width="88" height="10" rx="5" fill="#565f73"/>
+</svg>
