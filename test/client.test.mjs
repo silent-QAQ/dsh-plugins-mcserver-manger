@@ -113,8 +113,8 @@ const status = {
     { label: 'say …', command: 'say ' },
   ],
   orphan: null,
-  logLines: 9,
-  cursor: 9,
+  logLines: 12,
+  cursor: 12,
   settings,
   defaults: settings,
   jobs: [],
@@ -133,6 +133,15 @@ const lines = [
   ...warnTimes.map((time, index) => ({ seq: 3 + index, time, type: 'line', stream: 'stdout', level: 'WARN', text: `[12:00:0${index + 1}] [Server thread/WARN]: repeated warning` })),
   { seq: 8, time: now - 4000, type: 'line', stream: 'stdout', level: 'INFO', text: '\u001b[32m[12:00:02] [Server thread/INFO]: green line\u001b[0m' },
   { seq: 9, time: now - 3000, type: 'line', stream: 'stdout', level: 'ERROR', text: '[12:00:03] [Server thread/ERROR]: boom' },
+  // One player-poll echo per minute, exactly as a real server prints it.
+  ...[41, 42, 43].map((minute, index) => ({
+    seq: 10 + index,
+    time: now - 2500 + index * 1000,
+    type: 'line',
+    stream: 'stdout',
+    level: 'INFO',
+    text: `[00:${minute}:45 INFO]: System chat: There are 0 of a max of 300 players online:`,
+  })),
 ]
 
 const errorGroups = [{
@@ -346,7 +355,14 @@ check('merge badge shows the run length', view.text.includes('×5'), view.text.i
 check('short run stays verbatim', countOf(view.text, 'pair A') === 2, countOf(view.text, 'pair A'))
 check('error line rendered', view.text.includes('boom'))
 check('ANSI color kept as a styled span', view.collect.some((node) => node.type === 'span' && node.props?.style?.color === '#98c379'), 'no green span')
-check('mergeRepeats/threshold read from settings', view.text.includes('显示 9 / 9 行'), view.text.includes('显示'))
+check('mergeRepeats/threshold read from settings', view.text.includes('显示 12 / 12 行'), view.text.includes('显示'))
+
+{
+  const pollEcho = 'System chat: There are 0 of a max of 300 players online:'
+  check('per-minute poll echoes collapse into one row',
+    countOf(view.text, pollEcho) === 1, countOf(view.text, pollEcho))
+  check('the collapsed poll row counts three hits', view.text.includes('×3'), view.text.slice(0, 200))
+}
 
 console.log('\nrepeat runs merge across differing clock prefixes')
 {
@@ -372,17 +388,17 @@ console.log('\nrepeat runs merge across differing clock prefixes')
 console.log('\nfilter and search')
 {
   const errorsOnly = await clickAndRender(view.collect, '只看错误')
-  check('errors-only filter narrows the list', errorsOnly.text.includes('显示 1 / 9 行'), errorsOnly.text.slice(0, 160))
+  check('errors-only filter narrows the list', errorsOnly.text.includes('显示 1 / 12 行'), errorsOnly.text.slice(0, 160))
   const input = findInput(errorsOnly.collect, 'mcs-search')
   check('search input present', input !== undefined)
   input.props.onChange({ target: { value: 'pair' } })
   const searched = await pass()
-  check('search filters by literal text', searched.text.includes('显示 0 / 9 行'), searched.text.slice(0, 120))
+  check('search filters by literal text', searched.text.includes('显示 0 / 12 行'), searched.text.slice(0, 120))
   const all = await clickAndRender(searched.collect, '全部')
   const searchInput = findInput(all.collect, 'mcs-search')
   searchInput.props.onChange({ target: { value: 'pair' } })
   const pairOnly = await pass()
-  check('literal search matches two lines', pairOnly.text.includes('显示 2 / 9 行'), pairOnly.text.slice(0, 120))
+  check('literal search matches two lines', pairOnly.text.includes('显示 2 / 12 行'), pairOnly.text.slice(0, 120))
 }
 
 console.log('\nperformance tab')
