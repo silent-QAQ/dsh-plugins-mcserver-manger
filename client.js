@@ -85,7 +85,8 @@ window.__ModuleLoader__.load({
       'console.export': '导出',
       'console.count': '显示 {shown} / {total} 行',
       'console.merged': '×{count}',
-      'console.mergedTitle': '重复 {count} 次（点击展开）',
+      'console.mergedTitle': '重复 {count} 次（{from} – {to}），点击展开',
+      'console.mergedTitleOpen': '重复 {count} 次（{from} – {to}），点击收起',
       'console.noMatch': '没有匹配的行',
       'perf.title': '性能',
       'perf.cpu': 'CPU',
@@ -312,7 +313,8 @@ window.__ModuleLoader__.load({
       'console.export': 'Export',
       'console.count': 'showing {shown} / {total}',
       'console.merged': '×{count}',
-      'console.mergedTitle': 'Repeated {count} times (click to expand)',
+      'console.mergedTitle': 'Repeated {count} times ({from} – {to}); click to expand',
+      'console.mergedTitleOpen': 'Repeated {count} times ({from} – {to}); click to collapse',
       'console.noMatch': 'No matching line',
       'perf.title': 'Performance',
       'perf.cpu': 'CPU',
@@ -518,6 +520,11 @@ window.__ModuleLoader__.load({
 .mcs-sys { color: var(--dsw-alias-label-secondary); font-style: italic; }
 .mcs-cmd { color: var(--dsw-alias-brand-primary); }
 .mcs-count { margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 10px; }
+.mcs-merge { cursor: pointer; }
+.mcs-merged-group { display: flex; flex-direction: column; }
+.mcs-merged-member { border-left: 2px solid var(--dsw-alias-border-l1); padding-left: 8px; margin-left: 2px; }
+.mcs-count-btn { border: none; cursor: pointer; font: inherit; font-size: 10px; line-height: 15px; }
+.mcs-count-btn:hover { color: var(--dsw-alias-label-primary); }
 .mcs-jump { position: absolute; right: 16px; bottom: 16px; }
 .mcs-toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .mcs-filter { display: flex; gap: 4px; }
@@ -674,6 +681,30 @@ window.__ModuleLoader__.load({
       return segments
     }
 
+    const DATE_PREFIX = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\s*/
+    const TIME_PREFIX = /^\[\d{1,2}:\d{2}:\d{2}(?:[ .]\w+)?\]:?\s*/
+    const THREAD_PREFIX = /^\[[^\[\]]{1,80}\/(?:INFO|WARN|ERROR|DEBUG|TRACE|FATAL|SEVERE)\]:\s*/i
+
+    /**
+     * Reduce a console line to the text that repeat detection compares.
+     *
+     * The server prefixes every line with its own clock (`[00:41:45 INFO]:`), so
+     * two identical messages never share raw text. Those prefixes — plus an
+     * optional thread tag and date — are removed; the rest is whitespace
+     * collapsed. Plugin tags such as `[SX-Item]` are content and stay.
+     * @param {string} raw line text.
+     * @returns {string} comparison key text.
+     */
+    function normalizeForMerge(raw) {
+      let text = stripAnsi(String(raw ?? '')).replace(DATE_PREFIX, '')
+      for (let round = 0; round < 3; round++) {
+        const before = text
+        text = text.replace(TIME_PREFIX, '').replace(THREAD_PREFIX, '')
+        if (text === before) break
+      }
+      return text.replace(/\s+/g, ' ').trim()
+    }
+
     /** `12:25:34` from an epoch timestamp. */
     function formatClock(ms) {
       const date = new Date(ms)
@@ -779,7 +810,9 @@ window.__ModuleLoader__.load({
       const rows = []
       let run = null
       for (const entry of entries) {
-        const base = entry.type === 'command' ? `cmd:${entry.text}` : `${levelOf(entry)}|${stripAnsi(entry.text)}`
+        const base = entry.type === 'command'
+          ? `cmd:${normalizeForMerge(entry.text)}`
+          : `${levelOf(entry)}|${normalizeForMerge(entry.text)}`
         if (run !== null && run.base === base) {
           run.count += 1
           run.members.push(entry)
@@ -1364,21 +1397,40 @@ window.__ModuleLoader__.load({
               ? h('div', { className: 'mcs-empty' }, t('panel.notBoundHint'))
               : (rows.length === 0
                 ? h('div', { className: 'mcs-empty' }, lines.length === 0 ? t('panel.consoleEmpty') : t('console.noMatch'))
-                : rows.map((row) => {
-                  const entry = row.entry
-                  const isExpanded = row.merged && expanded[row.key] === true
-                  return h('div', {
+                : rows.flatMap((row) => {
+                  const first = row.members[0]
+                  const last = row.members[row.members.length - 1]
+                  const from = formatClock(first.time)
+                  const to = formatClock(last.time)
+                  // An expanded run shows every occurrence with its own clock.
+                  if (row.merged && expanded[row.key] === true) {
+                    return [h('div', { key: row.key, className: 'mcs-merged-group' },
+                      row.members.map((member, index) => h('div', {
+                        key: `m-${member.seq}`,
+                        className: `mcs-line mcs-merged-member ${lineClass(member)}`,
+                      },
+                      h('span', { className: 'mcs-time' }, formatClock(member.time)),
+                      h(ConsoleLine, { entry: member, keepAnsi }),
+                      index === 0
+                        ? h('button', {
+                          className: 'mcs-count mcs-count-btn',
+                          title: t('console.mergedTitleOpen', { count: String(row.count), from, to }),
+                          onClick: () => toggleExpanded(row.key),
+                        }, '−')
+                        : null,
+                      )),
+                    )]
+                  }
+                  return [h('div', {
                     key: row.key,
-                    className: `mcs-line ${lineClass(entry)}`,
+                    className: `mcs-line ${lineClass(last)}${row.merged ? ' mcs-merge' : ''}`,
                     onClick: row.merged ? () => toggleExpanded(row.key) : undefined,
-                    title: row.merged ? t('console.mergedTitle', { count: String(row.count) }) : undefined,
+                    title: row.merged ? t('console.mergedTitle', { count: String(row.count), from, to }) : undefined,
                   },
-                  h('span', { className: 'mcs-time' }, formatClock(entry.time)),
-                  h(ConsoleLine, { entry, keepAnsi }),
-                  row.merged
-                    ? h('span', { className: 'mcs-count' }, isExpanded ? '−' : t('console.merged', { count: String(row.count) }))
-                    : null,
-                  )
+                  h('span', { className: 'mcs-time' }, formatClock(row.merged ? first.time : last.time)),
+                  h(ConsoleLine, { entry: last, keepAnsi }),
+                  row.merged ? h('span', { className: 'mcs-count' }, t('console.merged', { count: String(row.count) })) : null,
+                  )]
                 })),
           ),
           !autoScroll && rows.length > 0

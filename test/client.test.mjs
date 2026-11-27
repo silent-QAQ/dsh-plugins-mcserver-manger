@@ -123,10 +123,14 @@ const status = {
   maxPlayers: 300,
 }
 
+const warnTimes = [1, 2, 3, 4, 5].map((step) => now - 8000 + step * 1000)
+const clockOf = (ms) => new Date(ms).toTimeString().slice(0, 8)
+
 const lines = [
   { seq: 1, time: now - 9000, type: 'line', stream: 'stdout', level: 'INFO', text: '[12:00:00] [Server thread/INFO]: pair A' },
   { seq: 2, time: now - 8000, type: 'line', stream: 'stdout', level: 'INFO', text: '[12:00:00] [Server thread/INFO]: pair A' },
-  ...[3, 4, 5, 6, 7].map((seq) => ({ seq, time: now - 7000 + seq, type: 'line', stream: 'stdout', level: 'WARN', text: '[12:00:01] [Server thread/WARN]: repeated warning' })),
+  // Same message, different server-side clock prefix: the panel must still merge it.
+  ...warnTimes.map((time, index) => ({ seq: 3 + index, time, type: 'line', stream: 'stdout', level: 'WARN', text: `[12:00:0${index + 1}] [Server thread/WARN]: repeated warning` })),
   { seq: 8, time: now - 4000, type: 'line', stream: 'stdout', level: 'INFO', text: '\u001b[32m[12:00:02] [Server thread/INFO]: green line\u001b[0m' },
   { seq: 9, time: now - 3000, type: 'line', stream: 'stdout', level: 'ERROR', text: '[12:00:03] [Server thread/ERROR]: boom' },
 ]
@@ -343,6 +347,27 @@ check('short run stays verbatim', countOf(view.text, 'pair A') === 2, countOf(vi
 check('error line rendered', view.text.includes('boom'))
 check('ANSI color kept as a styled span', view.collect.some((node) => node.type === 'span' && node.props?.style?.color === '#98c379'), 'no green span')
 check('mergeRepeats/threshold read from settings', view.text.includes('显示 9 / 9 行'), view.text.includes('显示'))
+
+console.log('\nrepeat runs merge across differing clock prefixes')
+{
+  const mergedRow = view.collect.find((node) => node.type === 'div'
+    && typeof node.props?.onClick === 'function'
+    && textOf(node).includes('repeated warning'))
+  check('the merged row is clickable', mergedRow !== undefined)
+  mergedRow.props.onClick()
+  let expanded = await pass()
+  check('expanding lists every occurrence',
+    countOf(expanded.text, 'repeated warning') === 5, countOf(expanded.text, 'repeated warning'))
+  check('each occurrence keeps its own arrival clock',
+    warnTimes.every((time) => expanded.text.includes(clockOf(time))),
+    warnTimes.map(clockOf), expanded.text.slice(0, 200))
+  const collapse = expanded.collect.find((node) => node.type === 'button' && textOf(node) === '−')
+  check('the expanded run offers a collapse control', collapse !== undefined)
+  collapse.props.onClick()
+  view = await pass()
+  check('collapsing restores the single row',
+    countOf(view.text, 'repeated warning') === 1, countOf(view.text, 'repeated warning'))
+}
 
 console.log('\nfilter and search')
 {
