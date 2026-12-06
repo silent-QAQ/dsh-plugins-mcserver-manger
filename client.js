@@ -84,6 +84,7 @@ window.__ModuleLoader__.load({
       'console.clear': '清屏',
       'console.export': '导出',
       'console.count': '显示 {shown} / {total} 行',
+      'console.countTitle': '显示行数 / 命中行数；合并的重复行按 1 行计',
       'console.merged': '×{count}',
       'console.mergedTitle': '重复 {count} 次（{from} – {to}），点击展开',
       'console.mergedTitleOpen': '重复 {count} 次（{from} – {to}），点击收起',
@@ -312,6 +313,7 @@ window.__ModuleLoader__.load({
       'console.clear': 'Clear',
       'console.export': 'Export',
       'console.count': 'showing {shown} / {total}',
+      'console.countTitle': 'Rows displayed / lines matched; a merged repeat run counts as one row',
       'console.merged': '×{count}',
       'console.mergedTitle': 'Repeated {count} times ({from} – {to}); click to expand',
       'console.mergedTitleOpen': 'Repeated {count} times ({from} – {to}); click to collapse',
@@ -1361,6 +1363,9 @@ window.__ModuleLoader__.load({
       // A huge threshold disables collapsing while keeping the same code path.
       const mergeLimit = (settings === null || settings.mergeRepeats !== false) ? Math.max(2, mergeThreshold) : 1e9
       const rows = mergeEntries(filtered, mergeLimit)
+      // Rows actually painted: a collapsed run occupies one slot, an expanded one
+      // occupies as many as it holds.
+      const shownRows = rows.reduce((sum, row) => sum + (row.merged && expanded[row.key] === true ? row.count : 1), 0)
       const levelChips = [
         ['all', t('console.filter.all')],
         ['INFO', 'INFO'],
@@ -1389,7 +1394,7 @@ window.__ModuleLoader__.load({
           }, t('console.regex')),
           h('button', { className: 'mcs-chip', onClick: () => { setLines([]); setQuery(''); setLevel('all') } }, t('console.clear')),
           h('button', { className: 'mcs-chip', onClick: exportLog }, t('console.export')),
-          h('span', { className: 'mcs-note' }, t('console.count', { shown: String(filtered.length), total: String(lines.length) })),
+          h('span', { className: 'mcs-note', title: t('console.countTitle') }, t('console.count', { shown: String(shownRows), total: String(filtered.length) })),
         ),
         h('div', { className: 'mcs-console-wrap' },
           h('div', { className: 'mcs-console', ref: consoleRef, onScroll: onConsoleScroll, role: 'log', 'aria-live': 'off' },

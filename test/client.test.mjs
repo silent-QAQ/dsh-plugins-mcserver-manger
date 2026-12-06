@@ -355,13 +355,15 @@ check('merge badge shows the run length', view.text.includes('×5'), view.text.i
 check('short run stays verbatim', countOf(view.text, 'pair A') === 2, countOf(view.text, 'pair A'))
 check('error line rendered', view.text.includes('boom'))
 check('ANSI color kept as a styled span', view.collect.some((node) => node.type === 'span' && node.props?.style?.color === '#98c379'), 'no green span')
-check('mergeRepeats/threshold read from settings', view.text.includes('显示 12 / 12 行'), view.text.includes('显示'))
+check('mergeRepeats/threshold read from settings', view.text.includes('显示 6 / 12 行'), view.text.includes('显示'))
 
 {
   const pollEcho = 'System chat: There are 0 of a max of 300 players online:'
   check('per-minute poll echoes collapse into one row',
     countOf(view.text, pollEcho) === 1, countOf(view.text, pollEcho))
   check('the collapsed poll row counts three hits', view.text.includes('×3'), view.text.slice(0, 200))
+  check('a merged run does not inflate the displayed-row counter',
+    /显示 6 \/ 12 行/.test(view.text), view.text.match(/显示 \d+ \/ \d+ 行/)?.[0])
 }
 
 console.log('\nrepeat runs merge across differing clock prefixes')
@@ -377,28 +379,32 @@ console.log('\nrepeat runs merge across differing clock prefixes')
   check('each occurrence keeps its own arrival clock',
     warnTimes.every((time) => expanded.text.includes(clockOf(time))),
     warnTimes.map(clockOf), expanded.text.slice(0, 200))
+  check('expanding a run raises the displayed-row count',
+    expanded.text.includes('显示 10 / 12 行'), expanded.text.match(/显示 \d+ \/ \d+ 行/)?.[0])
   const collapse = expanded.collect.find((node) => node.type === 'button' && textOf(node) === '−')
   check('the expanded run offers a collapse control', collapse !== undefined)
   collapse.props.onClick()
   view = await pass()
   check('collapsing restores the single row',
     countOf(view.text, 'repeated warning') === 1, countOf(view.text, 'repeated warning'))
+  check('collapsed runs count as one displayed row',
+    view.text.includes('显示 6 / 12 行'), view.text.match(/显示 \d+ \/ \d+ 行/)?.[0])
 }
 
 console.log('\nfilter and search')
 {
   const errorsOnly = await clickAndRender(view.collect, '只看错误')
-  check('errors-only filter narrows the list', errorsOnly.text.includes('显示 1 / 12 行'), errorsOnly.text.slice(0, 160))
+  check('errors-only filter narrows the list', errorsOnly.text.includes('显示 1 / 1 行'), errorsOnly.text.slice(0, 160))
   const input = findInput(errorsOnly.collect, 'mcs-search')
   check('search input present', input !== undefined)
   input.props.onChange({ target: { value: 'pair' } })
   const searched = await pass()
-  check('search filters by literal text', searched.text.includes('显示 0 / 12 行'), searched.text.slice(0, 120))
+  check('search filters by literal text', searched.text.includes('显示 0 / 0 行'), searched.text.slice(0, 120))
   const all = await clickAndRender(searched.collect, '全部')
   const searchInput = findInput(all.collect, 'mcs-search')
   searchInput.props.onChange({ target: { value: 'pair' } })
   const pairOnly = await pass()
-  check('literal search matches two lines', pairOnly.text.includes('显示 2 / 12 行'), pairOnly.text.slice(0, 120))
+  check('literal search matches two lines', pairOnly.text.includes('显示 2 / 2 行'), pairOnly.text.slice(0, 120))
 }
 
 console.log('\nperformance tab')
