@@ -31,6 +31,7 @@ import path from 'node:path'
 
 import { causeOf, classifyLine, isExceptionHeader, pluginNamesFromJars } from './lib/errors.js'
 import { diskFree, parseXmx, readXmxFromCmdline, sampleProcess } from './lib/proc.js'
+import { buildJavaLaunch, validateAuthlib, validateAuthlibUrl } from './lib/launch.js'
 import { nextRunOf, validateJob } from './lib/schedule.js'
 import { isStackContinuation, parseMeta, stripAnsi } from './lib/text.js'
 
@@ -163,6 +164,42 @@ function sanitizeSettings(input, base) {
     out.rcon = rcon
   }
   return out
+}
+
+/** Default per-server launch configuration (all fields optional). */
+function defaultLaunch() {
+  return {
+    javaCommand: '',
+    beforeArgs: '',
+    javaArgs: 'nogui',
+    afterArgs: '',
+    memoryMb: 0,
+    authlib: { enabled: false, jar: '', apiRoot: '', options: {} },
+  }
+}
+
+/**
+ * Merge a launch patch over a base, keeping only known fields.
+ * @param {object|undefined} input raw patch.
+ * @param {object} base current launch config.
+ * @returns {{ ok: boolean, launch?: object, message?: string }} normalized launch config.
+ */
+function sanitizeLaunch(input, base) {
+  const out = { ...base, authlib: { ...(base?.authlib ?? defaultLaunch().authlib) } }
+  if (input === null || typeof input !== 'object') return { ok: true, launch: out }
+  for (const key of ['javaCommand', 'beforeArgs', 'javaArgs', 'afterArgs']) {
+    if (typeof input[key] === 'string') out[key] = input[key].trim().slice(0, 1000)
+  }
+  if (input.memoryMb !== undefined) {
+    const value = Number(input.memoryMb)
+    out.memoryMb = Number.isFinite(value) && value > 0 ? Math.min(1048576, Math.round(value)) : 0
+  }
+  if (input.authlib !== undefined) {
+    const validated = validateAuthlib({ ...out.authlib, ...(typeof input.authlib === 'object' && input.authlib !== null ? input.authlib : {}) })
+    if (!validated.ok) return { ok: false, message: validated.message }
+    out.authlib = validated.config
+  }
+  return { ok: true, launch: out }
 }
 
 /** Validate a quick-command list; undefined marks an invalid value. */
@@ -459,13 +496,16 @@ class LaunchError extends Error {
 /**
  * Decide how to launch the server in `dir`.
  *
- * Order: explicit `launchCommand` config, a Pumpkin binary, a Java jar, then a
- * start script. Pumpkin ships as `pumpkin`, `pumpkin-X64-Linux`, or similar.
+ * Order: explicit `launchCommand` plugin config, a Pumpkin binary, a Java jar,
+ * then a start script. Pumpkin ships as `pumpkin`, `pumpkin-X64-Linux`, or
+ * similar. The per-server `launch` object (custom java/beforeArgs/afterArgs,
+ * memory, authlib-injector) only applies to a Java server.
  * @param {string} dir absolute server directory.
  * @param {object} config plugin config.
+ * @param {object} [launch] per-server launch configuration.
  * @returns {{ kind: string, command: string, args: string[], shell: boolean, display: string }}
  */
-function detectLaunch(dir, config) {
+function detectLaunch(dir, config, launch) {
   if (typeof config.launchCommand === 'string' && config.launchCommand.trim() !== '') {
     return { kind: 'custom', command: config.launchCommand.trim(), args: [], shell: true, display: config.launchCommand.trim() }
   }
@@ -490,8 +530,9 @@ function detectLaunch(dir, config) {
   const jars = entries.filter((entry) => entry.isFile() && /\.jar$/i.test(entry.name)).map((entry) => entry.name)
   const jar = jars.includes('server.jar') ? 'server.jar' : jars.sort()[0]
   if (jar !== undefined) {
-    const java = typeof config.javaCommand === 'string' && config.javaCommand.trim() !== '' ? config.javaCommand.trim() : 'java'
-    return { kind: 'java', command: java, args: ['-jar', jar, 'nogui'], shell: false, display: `${java} -jar ${jar} nogui` }
+    const fallbackJava = typeof config.javaCommand === 'string' && config.javaCommand.trim() !== '' ? config.javaCommand.trim() : 'java'
+    const recipe = buildJavaLaunch({ jar, launch: launch ?? defaultLaunch(), fallbackJava })
+    return { kind: 'java', command: recipe.command, args: recipe.args, shell: false, display: recipe.display }
   }
   // Start script.
   const script = win
@@ -566,13 +607,24 @@ function normalizeCommand(text) {
  * ------------------------------------------------------------------ */
 
 class McServerManager {
-  constructor() {
-    const saved = loadState()
+  /**
+   * @param {object|null} record persisted server record (id, dir, name, launch); null for a fresh instance.
+   * @param {{ fixed?: boolean }} [options] fixed instances (the legacy default server) cannot be removed.
+   */
+  constructor(record = null, options = {}) {
+    this.id = record?.id ?? 'default'
+    this.name = typeof record?.name === 'string' && record.name !== '' ? record.name : ''
+    this.fixed = options.fixed === true
+    this.createdAt = record?.createdAt ?? Date.now()
+    this.launchConfig = record?.launch ?? defaultLaunch()
     /** @type {string|null} */
-    this.serverDir = saved.serverDir
-    this.quickCommands = saved.quickCommands
-    this.settings = saved.settings
-    this.jobs = saved.jobs
+    this.serverDir = record?.serverDir ?? null
+    this.quickCommands = record?.quickCommands ?? DEFAULT_QUICK_COMMANDS
+    this.settings = record?.settings ?? { ...DEFAULT_SETTINGS }
+    this.jobs = record?.jobs ?? []
+    this.version = MANAGER_VERSION
+    /** @type {Set<() => void>} */
+    this.trackedTimers = new Set()
     /** @type {'stopped'|'starting'|'running'|'stopping'} */
     this.phase = 'stopped'
     /** @type {import('node:child_process').ChildProcess|null} */
@@ -607,7 +659,7 @@ class McServerManager {
     this.perfTimer = null
     this.playerTimer = null
     this.players = { online: null, max: null, names: [], at: null }
-    this.maxPlayersFromProperties = null
+    this.maxPlayersFromProperties = this.serverDir === null ? null : this.readServerProperties().maxPlayers
     this.xmx = null
     // Error inbox.
     /** @type {Map<string, object>} */
@@ -627,7 +679,8 @@ class McServerManager {
     this.config = {}
     // A server process recorded by a previous run (or a replaced module) that
     // this manager does not own: surfaced so the panel can end it explicitly.
-    this.statePid = saved.pid ?? null
+    this.statePid = record?.pid ?? null
+    this.lastOwner = record?.lastOwner ?? null
     /** @type {{ pid: number }|null} */
     this.orphan = null
     this.checkOrphan()
@@ -639,8 +692,12 @@ class McServerManager {
   /** Fill in fields and timers this class added after the live instance was built. */
   migrate() {
     const saved = loadState()
+    this.id ??= 'default'
+    this.fixed ??= true
+    this.launchConfig ??= defaultLaunch()
     this.settings ??= saved.settings
     this.jobs ??= saved.jobs
+    this.trackedTimers ??= new Set()
     this.ready ??= this.phase === 'running'
     this.readyAt ??= null
     this.intentionalStop ??= false
@@ -717,7 +774,11 @@ class McServerManager {
     if (this.settings.playerPoll) this.startPlayerPoll()
     else this.stopPlayerPoll()
     this.syncLogSink()
-    this.driveJobs()
+    if (this.settings.scheduler) this.driveJobs()
+    else if (this.jobTimer !== null) {
+      clearTimeout(this.jobTimer)
+      this.jobTimer = null
+    }
   }
 
   /** Read plugin jar names so error groups can name the owning plugin. */
@@ -762,6 +823,14 @@ class McServerManager {
   checkOrphan() {
     const pid = this.statePid
     if (pid === null || pid === this.pid) return this.orphan
+    if (this.lastOwner !== null && this.lastOwner !== undefined && this.lastOwner !== ownerId()) {
+      // Another manager instance recorded this pid; it is that instance's
+      // server (or orphan), never ours.
+      this.statePid = null
+      this.lastOwner = null
+      this.orphan = null
+      return null
+    }
     let alive = false
     let matches = false
     try {
@@ -771,7 +840,8 @@ class McServerManager {
         const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8')
         matches = cmdline.includes('pumpkin') || cmdline.includes('.jar') || cmdline.includes('start.sh')
           || cmdline.includes('run.sh') || cmdline.includes('start.bat') || cmdline.includes('run.bat')
-          || (this.serverDir !== null && cmdline.includes(this.serverDir))
+          || (this.serverDir !== null && cmdline.includes(serverDirOf(this.serverDir)))
+          || (this.lastOwner !== null && this.lastOwner !== undefined && cmdline.includes(this.lastOwner))
       } catch {
         // No /proc (non-Linux): fall back to the alive check alone.
         matches = true
@@ -812,6 +882,7 @@ class McServerManager {
       } catch {
         this.orphan = null
         this.statePid = null
+        this.lastOwner = null
         this.persist()
         this.pushState()
         return ok(this.status())
@@ -820,9 +891,9 @@ class McServerManager {
     try {
       process.kill(orphan.pid, 'SIGTERM')
     } catch {
-      // Already gone between the probes.
       this.orphan = null
       this.statePid = null
+      this.lastOwner = null
       this.persist()
       this.pushState()
       return ok(this.status())
@@ -831,6 +902,7 @@ class McServerManager {
     this.checkOrphan()
     if (this.orphan !== null) return fail('spawn-failed', `pid ${orphan.pid} is still running; end it manually`)
     this.statePid = null
+    this.lastOwner = null
     this.persist()
     this.pushState()
     return ok(this.status())
@@ -861,6 +933,7 @@ class McServerManager {
       rcon: this.settings.rcon.enabled,
       backup: true,
       persistLog: this.settings.persistLog,
+      javaLaunch: this.launchKind !== 'java' ? false : true,
     }
   }
 
@@ -868,7 +941,22 @@ class McServerManager {
   status() {
     this.checkOrphan()
     const uptimeMs = this.startedAt === null ? null : Date.now() - this.startedAt
+    const launchPreview = this.serverDir === null
+      ? null
+      : (() => {
+        try {
+          const launch = detectLaunch(this.serverDir, this.config ?? {}, this.launchConfig)
+          return { kind: launch.kind, display: launch.display }
+        } catch {
+          return null
+        }
+      })()
     return {
+      id: this.id,
+      name: this.name,
+      fixed: this.fixed,
+      launchConfig: this.launchConfig,
+      launchPreview,
       bound: this.serverDir !== null,
       dir: this.serverDir,
       phase: this.phase,
@@ -906,6 +994,7 @@ class McServerManager {
     this.events.push(full)
     if (this.events.length > MAX_EVENTS) this.events.splice(0, this.events.length - MAX_EVENTS)
     for (const wake of [...this.waiters]) wake()
+    notifyWaiters(this.id)
     return full
   }
 
@@ -930,41 +1019,20 @@ class McServerManager {
     }
   }
 
-  /**
-   * Long-poll for events after `since`; resolves immediately when any exist.
-   * @param {number} since last seen sequence.
-   * @param {number} waitMs maximum wait, capped at 25s.
-   * @param {AbortSignal} [signal] request cancellation.
-   */
-  async waitEvents(since, waitMs, signal) {
-    const take = () => this.eventsAfter(since)
-    const result = take()
-    if (result.events.length > 0 || waitMs <= 0) return result
-    return await new Promise((resolve) => {
-      let settled = false
-      const finish = () => {
-        if (settled) return
-        settled = true
-        this.waiters.delete(wake)
-        clearTimeout(timer)
-        signal?.removeEventListener('abort', finish)
-        resolve(take())
-      }
-      const wake = () => finish()
-      const timer = setTimeout(finish, Math.min(waitMs, 25000))
-      timer.unref?.()
-      this.waiters.add(wake)
-      signal?.addEventListener('abort', finish, { once: true })
-    })
-  }
-
   /* ---------------- bind / persist ---------------- */
 
-  /** Bind a server directory; refused while a server is running. */
+  /**
+   * Bind a server directory to this entry. Each entry is one server: a fixed
+   * entry keeps its directory for life, so a change is refused while it is
+   * bound (remove the entry or use another one for a new directory).
+   */
   bind(dir) {
     if (this.child !== null) return fail('already-running', 'stop the server before binding another directory')
     if (typeof dir !== 'string' || dir.trim() === '') return fail('bad-request', 'a directory path is required')
     const resolved = path.resolve(dir.trim())
+    if (this.fixed === true && this.serverDir !== null && resolved !== this.serverDir) {
+      return fail('bad-request', 'the default entry keeps its server directory; add a new server for another directory')
+    }
     let stat
     try {
       stat = fs.statSync(resolved)
@@ -974,7 +1042,7 @@ class McServerManager {
     if (!stat.isDirectory()) return fail('invalid-dir', `not a directory: ${resolved}`)
     let launch
     try {
-      launch = detectLaunch(resolved, this.config ?? {})
+      launch = detectLaunch(resolved, this.config ?? {}, this.launchConfig)
     } catch (error) {
       return fail(error instanceof LaunchError ? error.code : 'invalid-dir', error.message)
     }
@@ -998,39 +1066,86 @@ class McServerManager {
     return ok(this.status())
   }
 
-  /** Persist binding state, settings, and jobs; failures never throw into routes. */
+  /** Persist this entry through the registry; failures never throw into routes. */
   persist() {
     try {
-      saveState({
-        serverDir: this.serverDir,
-        quickCommands: this.quickCommands,
-        pid: this.statePid,
-        settings: this.settings,
-        jobs: this.jobs.map((job) => ({
-          id: job.id,
-          title: job.title,
-          trigger: job.trigger,
-          actions: job.actions,
-          agent: job.agent,
-          enabled: job.enabled,
-          createdAt: job.createdAt,
-          lastRunAt: job.lastRunAt,
-          lastResult: job.lastResult,
-          runCount: job.runCount,
-        })),
-      })
+      persistAll()
     } catch (error) {
       this.push({ type: 'line', stream: 'system', code: 'line.state-save-failed', params: { message: error.message }, text: `[mc-server-console] could not save binding state: ${error.message}` })
     }
   }
 
-  /** Replace the quick-command chips. */
+  /** Track an optional background timer so destroy() can clear it. */
+  track(timer) {
+    if (timer !== null && timer !== undefined) this.trackedTimers.add(timer)
+    return timer
+  }
+
+  /** Stop every timer this entry owns and forget its sinks (called on removal). */
+  destroy() {
+    this.stopMetrics()
+    this.stopPlayerPoll()
+    this.clearStopTimers()
+    if (this.jobTimer !== null) {
+      clearTimeout(this.jobTimer)
+      this.jobTimer = null
+    }
+    if (this.readyTimer !== null) {
+      clearTimeout(this.readyTimer)
+      this.readyTimer = null
+    }
+    if (this.readyDeadline !== null) {
+      clearTimeout(this.readyDeadline)
+      this.readyDeadline = null
+    }
+    for (const timer of this.trackedTimers) clearTimeout(timer)
+    this.trackedTimers.clear()
+    if (this.logSink !== null) {
+      this.logSink.close()
+      this.logSink = null
+    }
+    this.destroyed = true
+  }
+
+  /** Refresh the launch preview after a launch-config edit or a rebind. */
+  refreshLaunch() {
+    if (this.serverDir === null) return null
+    try {
+      const launch = detectLaunch(this.serverDir, this.config ?? {}, this.launchConfig)
+      this.launchKind = launch.kind
+      this.launchDisplay = launch.display
+      return launch
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Patch this entry's launch configuration (java command, JVM args, memory,
+   * authlib-injector). Refused while the server is running.
+   * @param {object} patch partial launch config.
+   */
+  updateLaunch(patch) {
+    if (this.child !== null) return fail('already-running', 'stop the server before changing its launch arguments')
+    const sanitized = sanitizeLaunch(patch, this.launchConfig)
+    if (!sanitized.ok) return fail('bad-request', sanitized.message)
+    this.launchConfig = sanitized.launch
+    this.refreshLaunch()
+    this.xmx = null
+    this.persist()
+    this.pushState()
+    return ok(this.status())
+  }
+
+  /** Replace the default quick-command chips shared by new servers. */
   setQuickCommands(value) {
     const sanitized = sanitizeQuickCommands(value)
     if (sanitized === undefined) return fail('bad-request', 'quickCommands must be a list of { label, command } entries')
+    const reg = getRegistry()
+    reg.sharedQuick = sanitized
     this.quickCommands = sanitized
-    this.persist()
-    this.pushState()
+    reg.persist()
+    reg.broadcastState(this)
     return ok(this.status())
   }
 
@@ -1046,7 +1161,7 @@ class McServerManager {
       }
       return
     }
-    const file = path.join(stateDirCandidates()[0], `console-${path.basename(this.serverDir)}.log`)
+    const file = path.join(stateDirCandidates()[0], `console-${this.id}-${path.basename(this.serverDir)}.log`)
     if (this.logSink !== null && this.logSink.file === file) return
     if (this.logSink !== null) this.logSink.close()
     this.logSink = new LogSink(file, this.settings.persistLogMaxBytes)
@@ -1089,10 +1204,9 @@ class McServerManager {
         this.pushState()
         return
       }
-      setTimeout(tick, 700)
+      this.track(setTimeout(() => { void tick() }, 700))
     }
-    this.readyDeadline = setTimeout(tick, 500)
-    this.readyDeadline.unref?.()
+    this.readyDeadline = this.track(setTimeout(() => { void tick() }, 500))
   }
 
   /* ---------------- perf / players ---------------- */
@@ -1314,6 +1428,7 @@ class McServerManager {
     return [
       '你是 Minecraft 服务端与插件排障工程师。请分析下面从服务器控制台收集到的报错，并给出解决方案与执行计划。',
       '',
+      `服务器: ${this.name || '未命名'}${this.fixed ? '（默认）' : ''}`,
       `服务器目录: ${status.dir ?? '（未绑定）'}`,
       `启动方式: ${status.launch ?? '未知'}`,
       `当前状态: ${status.phase}${status.ready ? '（已就绪）' : ''}`,
@@ -1432,7 +1547,7 @@ class McServerManager {
     }
     let launch
     try {
-      launch = detectLaunch(this.serverDir, this.config ?? {})
+      launch = detectLaunch(this.serverDir, this.config ?? {}, this.launchConfig)
     } catch (error) {
       return fail(error instanceof LaunchError ? error.code : 'spawn-failed', error.message)
     }
@@ -1445,6 +1560,9 @@ class McServerManager {
     this.lastExit = null
     this.launchDisplay = launch.display
     this.launchKind = launch.kind
+    if (this.launchKind === 'java' && this.launchConfig.authlib.enabled !== true && this.launchConfig.authlib.jar !== '') {
+      // A jar path with the switch off is allowed; nothing to warn about.
+    }
     this.phase = 'starting'
     this.ready = false
     this.readyAt = null
@@ -1475,6 +1593,7 @@ class McServerManager {
     this.child = child
     this.pid = child.pid ?? null
     this.statePid = this.pid
+    this.lastOwner = ownerId()
     this.persist()
     this.samplePerf()
 
@@ -1510,6 +1629,7 @@ class McServerManager {
       this.child = null
       this.pid = null
       this.statePid = null
+      this.lastOwner = null
       this.persist()
       this.phase = 'stopped'
       this.ready = false
@@ -1529,12 +1649,12 @@ class McServerManager {
         this.restartAttempts += 1
         const delay = Math.min(this.settings.autoRestartDelayMs * this.restartAttempts, 120000)
         this.push({ type: 'line', stream: 'system', code: 'line.auto-restart', params: { attempt: String(this.restartAttempts), max: String(this.settings.autoRestartMax), seconds: String(Math.round(delay / 1000)) }, text: `[mc-server-console] crash detected; restarting in ${Math.round(delay / 1000)}s (attempt ${this.restartAttempts}/${this.settings.autoRestartMax})` })
-        setTimeout(() => {
+        this.track(setTimeout(() => {
           if (this.child !== null || this.serverDir === null) return
           void this.start().then((result) => {
             if (!result.ok) this.push({ type: 'line', stream: 'system', code: 'line.restart-failed', params: { message: result.error.message }, text: `[mc-server-console] auto-restart failed: ${result.error.message}` })
           })
-        }, delay).unref?.()
+        }, delay))
       }
     })
   }
@@ -1579,24 +1699,24 @@ class McServerManager {
     this.clearStopTimers()
     const stopTimeoutMs = Number(this.settings.stopTimeoutMs) > 0 ? Number(this.settings.stopTimeoutMs) : 30000
     const escalate = (graceMs) => {
-      this.stopTimers.push(setTimeout(() => {
+      this.stopTimers.push(this.track(setTimeout(() => {
         if (this.child === child) {
           this.push({ type: 'line', stream: 'system', text: '[mc-server-console] graceful stop timed out; sending SIGTERM' })
           child.kill('SIGTERM')
         }
-      }, graceMs))
-      this.stopTimers.push(setTimeout(() => {
+      }, graceMs)))
+      this.stopTimers.push(this.track(setTimeout(() => {
         if (this.child === child) {
           this.push({ type: 'line', stream: 'system', text: '[mc-server-console] still running; sending SIGKILL' })
           child.kill('SIGKILL')
         }
-      }, graceMs + 5000))
+      }, graceMs + 5000)))
     }
     if (force) {
       child.kill('SIGTERM')
-      this.stopTimers.push(setTimeout(() => {
+      this.stopTimers.push(this.track(setTimeout(() => {
         if (this.child === child) child.kill('SIGKILL')
-      }, 5000))
+      }, 5000)))
       return ok(this.status())
     }
     if (this.settings.stopSequence) {
@@ -1605,10 +1725,10 @@ class McServerManager {
         this.sendRaw(`say 服务器将在 ${seconds} 秒后关闭`, true)
         this.push({ type: 'line', stream: 'system', code: 'line.stop-countdown', params: { seconds: String(seconds) }, text: `[mc-server-console] warning players: shutdown in ${seconds}s` })
       }
-      this.stopTimers.push(setTimeout(() => {
+      this.stopTimers.push(this.track(setTimeout(() => {
         if (this.child !== child) return
         this.sendRaw('save-all flush', true)
-        this.stopTimers.push(setTimeout(() => {
+        this.stopTimers.push(this.track(setTimeout(() => {
           if (this.child !== child) return
           try {
             child.stdin.write('stop\n')
@@ -1616,8 +1736,8 @@ class McServerManager {
           } catch {
             child.kill('SIGTERM')
           }
-        }, 1500))
-      }, seconds * 1000))
+        }, 1500)))
+      }, seconds * 1000)))
       escalate(seconds * 1000 + 1500 + stopTimeoutMs)
       return ok(this.status())
     }
@@ -1633,6 +1753,9 @@ class McServerManager {
 
   /** Stop, then start again once the process has exited. */
   async restart() {
+    if (this.child === null && !this.settings.autoRestart) {
+      // Without a running process there is nothing to wait for; start again.
+    }
     if (this.settings.backupBeforeRestart) {
       const backup = await this.backupNow('restart')
       if (!backup.ok) {
@@ -1868,7 +1991,7 @@ class McServerManager {
       if (job.nextRunAt !== null && job.nextRunAt < next) next = job.nextRunAt
     }
     const delay = next === Infinity ? 60000 : Math.max(250, Math.min(next - now, 60000))
-    this.jobTimer = setTimeout(() => { void this.fireDueJobs() }, delay)
+    this.jobTimer = this.track(setTimeout(() => { void this.fireDueJobs() }, delay))
     this.jobTimer.unref?.()
   }
 
@@ -1950,6 +2073,7 @@ class McServerManager {
   renderTemplate(text) {
     const status = this.status()
     return String(text)
+      .replaceAll('{server}', this.name ?? '')
       .replaceAll('{dir}', status.dir ?? '')
       .replaceAll('{phase}', status.phase)
       .replaceAll('{players}', String(status.players.online ?? '?'))
@@ -1975,34 +2099,450 @@ class McServerManager {
 
 /** Version stamped on the singleton, so a module replacement can migrate the
  * live manager instead of abandoning its child process. */
-const MANAGER_VERSION = '2.1.0'
+const MANAGER_VERSION = '3.0.0'
 
-/**
- * The one manager per Host process.
- *
- * A plugin module replacement (HMR reload, disable/enable, an updated install)
- * re-imports this file. Rather than constructing a second manager and orphaning
- * the running server, an older instance keeps its identity and adopts the new
- * methods and fields through {@link McServerManager#migrate}.
- * @returns {McServerManager} the live manager.
- */
-function getManager() {
-  const existing = globalThis.__dshMcServerConsoleManager
-  if (existing === undefined) {
-    const created = new McServerManager()
-    created.version = MANAGER_VERSION
-    globalThis.__dshMcServerConsoleManager = created
-    return created
-  }
-  if (existing.version !== MANAGER_VERSION) {
-    Object.setPrototypeOf(existing, McServerManager.prototype)
-    existing.version = MANAGER_VERSION
-    existing.migrate()
-  }
-  return existing
+/* ------------------------------------------------------------------ *
+ * Registry: several server entries, one live manager each
+ * ------------------------------------------------------------------ */
+
+/** Key under which the registry is published on globalThis. */
+const REGISTRY_KEY = '__dshMcServerConsoleRegistry'
+
+/** Generate a short id for a server entry. */
+function newServerId() {
+  return `srv-${randomUUID().slice(0, 8)}`
 }
 
-const manager = getManager()
+/** Default display name for a server directory. */
+function defaultServerName(dir) {
+  return path.basename(dir)
+}
+
+/**
+ * Load the persisted collection: every server entry plus the shared settings.
+ * Tolerates the old single-server layout, which became the fixed `default` entry.
+ * @returns {{ servers: object[], shared: object }} state.
+ */
+function loadAll() {
+  for (const dir of stateDirCandidates()) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8'))
+      if (Array.isArray(raw.servers)) {
+        const servers = []
+        for (const entry of raw.servers.slice(0, 32)) {
+          if (entry === null || typeof entry !== 'object') continue
+          const id = typeof entry.id === 'string' && entry.id !== '' ? entry.id : newServerId()
+          const dirValue = typeof entry.serverDir === 'string' && entry.serverDir !== '' ? entry.serverDir : null
+          servers.push({
+            id,
+            name: typeof entry.name === 'string' && entry.name !== '' ? entry.name.slice(0, 80) : (dirValue === null ? 'server' : defaultServerName(dirValue)),
+            fixed: entry.fixed === true,
+            createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : Date.now(),
+            serverDir: dirValue,
+            launch: sanitizeLaunch(entry.launch, defaultLaunch()).launch ?? defaultLaunch(),
+            quickCommands: sanitizeQuickCommands(entry.quickCommands) ?? DEFAULT_QUICK_COMMANDS,
+            pid: Number.isInteger(entry.pid) && entry.pid > 0 ? entry.pid : null,
+            lastOwner: typeof entry.lastOwner === 'string' ? entry.lastOwner : null,
+            settings: sanitizeSettings(entry.settings, DEFAULT_SETTINGS),
+            jobs: sanitizeJobs(entry.jobs),
+          })
+        }
+        return {
+          servers,
+          shared: sanitizeSettings(raw.shared, DEFAULT_SETTINGS),
+          sharedQuick: sanitizeQuickCommands(raw.sharedQuick) ?? DEFAULT_QUICK_COMMANDS,
+        }
+      }
+      return migrateLegacyState(raw)
+    } catch {
+      // Missing or unreadable here: try the next candidate.
+    }
+  }
+  return { servers: [], shared: { ...DEFAULT_SETTINGS }, sharedQuick: DEFAULT_QUICK_COMMANDS }
+}
+
+/** Turn a single-server state.json into the multi-server shape. */
+function migrateLegacyState(raw) {
+  const shared = sanitizeSettings(raw.settings, DEFAULT_SETTINGS)
+  const dir = typeof raw.serverDir === 'string' && raw.serverDir !== '' ? raw.serverDir : null
+  const servers = [{
+    id: 'default',
+    name: dir === null ? 'MC 服务器' : defaultServerName(dir),
+    fixed: true,
+    createdAt: Date.now(),
+    serverDir: dir,
+    launch: defaultLaunch(),
+    quickCommands: sanitizeQuickCommands(raw.quickCommands) ?? DEFAULT_QUICK_COMMANDS,
+    pid: Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null,
+    lastOwner: typeof raw.lastOwner === 'string' ? raw.lastOwner : null,
+    settings: shared,
+    jobs: sanitizeJobs(raw.jobs),
+  }]
+  return { servers, shared, sharedQuick: sanitizeQuickCommands(raw.quickCommands) ?? DEFAULT_QUICK_COMMANDS }
+}
+
+/** Persist the whole collection atomically into the first writable candidate. */
+function saveAll(collection) {
+  let lastError
+  for (const dir of stateDirCandidates()) {
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      const file = path.join(dir, 'state.json')
+      const temp = `${file}.${process.pid}`
+      fs.writeFileSync(temp, JSON.stringify(collection, null, 2))
+      fs.renameSync(temp, file)
+      return
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError ?? new Error('no writable state directory')
+}
+
+/** The live registry, created on first use and migrated after a module swap. */
+function getRegistry() {
+  let registry = globalThis[REGISTRY_KEY]
+  if (registry === undefined) {
+    registry = new ServerRegistry()
+    globalThis[REGISTRY_KEY] = registry
+  }
+  // Older modules kept a single manager on a different global; adopt it as the
+  // fixed `default` entry so a running server keeps its owner across upgrades.
+  const legacy = globalThis.__dshMcServerConsoleManager
+  if (legacy !== undefined && registry.find('default') === undefined) {
+    Object.setPrototypeOf(legacy, McServerManager.prototype)
+    legacy.id = 'default'
+    legacy.fixed = true
+    legacy.name = legacy.name || (legacy.serverDir === null ? 'MC 服务器' : defaultServerName(legacy.serverDir))
+    legacy.launchConfig ??= defaultLaunch()
+    legacy.version = MANAGER_VERSION
+    legacy.migrate()
+    registry.entries.set('default', legacy)
+    registry.persist()
+  }
+  registry.version = MANAGER_VERSION
+  // Per-entry check: a module replacement may leave the registry object at the
+  // current version while individual entries still carry the old prototype.
+  for (const entry of registry.entries.values()) {
+    if (entry.version !== MANAGER_VERSION || entry.migrate === undefined) {
+      Object.setPrototypeOf(entry, McServerManager.prototype)
+      entry.version = MANAGER_VERSION
+      entry.migrate()
+    }
+  }
+  return registry
+}
+
+/**
+ * All live server entries plus the shared settings, and the operations that
+ * create, remove, and address them.
+ *
+ * Instances are never destroyed on module replacement: {@link getRegistry}
+ * keeps the same objects and just updates their prototype.
+ */
+class ServerRegistry {
+  constructor() {
+    /** @type {Map<string, McServerManager>} */
+    this.entries = new Map()
+    /** Settings shared across servers (kept in the state file; each entry copies them). */
+    this.shared = { ...DEFAULT_SETTINGS }
+    /** Default quick commands new entries inherit. */
+    this.sharedQuick = DEFAULT_QUICK_COMMANDS
+    this.owner = ownerId()
+    this.version = MANAGER_VERSION
+    /** @type {ReturnType<typeof setInterval>|null} */
+    this.heartbeat = null
+    /** Latest selection per browser tab: tabId -> serverId. */
+    this.selected = new Map()
+    /** Long-poll waiters per server id: id -> Set<() => void> */
+    this.waiters = new Map()
+    this.host = null
+    this.config = {}
+    this.loaded = false
+  }
+
+  /** Read the persisted collection into live instances (idempotent). */
+  load() {
+    if (this.loaded) return
+    this.loaded = true
+    const collection = loadAll()
+    this.shared = collection.shared
+    this.sharedQuick = collection.sharedQuick ?? DEFAULT_QUICK_COMMANDS
+    for (const record of collection.servers) {
+      if (this.entries.has(record.id)) continue
+      const instance = new McServerManager(record)
+      instance.settings = { ...record.settings }
+      instance.host = this.host
+      instance.config = this.config
+      this.entries.set(record.id, instance)
+      instance.applySettingsSideEffects()
+      instance.driveJobs()
+    }
+    this.startHeartbeat()
+  }
+
+  /** Re-attach a live registry after this module file was replaced. */
+  migrate() {
+    for (const instance of this.entries.values()) {
+      Object.setPrototypeOf(instance, McServerManager.prototype)
+      instance.migrate()
+    }
+    if (this.heartbeat === null) this.startHeartbeat()
+  }
+
+  /** The entry for `id`, or the first entry when `id` is absent. */
+  get(id) {
+    if (typeof id === 'string' && id !== '') {
+      const direct = this.entries.get(id)
+      if (direct !== undefined) return direct
+    }
+    const first = this.entries.values().next()
+    return first.done ? undefined : first.value
+  }
+
+  find(id) {
+    return typeof id === 'string' ? this.entries.get(id) : undefined
+  }
+
+  /** Compact summaries for the switch bar. */
+  list() {
+    return [...this.entries.values()].map((instance) => ({
+      id: instance.id,
+      name: instance.name,
+      dir: instance.serverDir,
+      fixed: instance.fixed,
+      phase: instance.phase,
+      ready: instance.ready,
+      pid: instance.pid,
+      players: { online: instance.players.online, max: instance.players.max ?? instance.maxPlayersFromProperties },
+      orphan: instance.orphan,
+      errors: instance.errorGroups.size,
+      jobCount: instance.jobs.length,
+      logLines: instance.events.length,
+      quickCommands: instance.quickCommands,
+    }))
+  }
+
+  /** The whole persisted collection. */
+  snapshot() {
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      shared: this.shared,
+      sharedQuick: this.sharedQuick,
+      servers: [...this.entries.values()].map((instance) => ({
+        id: instance.id,
+        name: instance.name,
+        fixed: instance.fixed,
+        createdAt: instance.createdAt,
+        serverDir: instance.serverDir,
+        launch: instance.launchConfig,
+        quickCommands: instance.quickCommands,
+        pid: instance.statePid,
+        lastOwner: instance.lastOwner,
+        settings: instance.settings,
+        jobs: instance.jobs.map((job) => ({
+          id: job.id,
+          title: job.title,
+          trigger: job.trigger,
+          actions: job.actions,
+          agent: job.agent,
+          enabled: job.enabled,
+          createdAt: job.createdAt,
+          lastRunAt: job.lastRunAt,
+          lastResult: job.lastResult,
+          runCount: job.runCount,
+        })),
+      })),
+    }
+  }
+
+  /** Save the collection; never throws into routes. */
+  persist() {
+    try {
+      saveAll(this.snapshot())
+    } catch (error) {
+      for (const instance of this.entries.values()) {
+        instance.push({ type: 'line', stream: 'system', code: 'line.state-save-failed', params: { message: error.message }, text: `[mc-server-console] could not save binding state: ${error.message}` })
+      }
+    }
+  }
+
+  /**
+   * Add a server entry, optionally binding its directory right away.
+   * @param {{ dir?: string, name?: string }} input entry fields.
+   */
+  async add(input) {
+    const dir = typeof input?.dir === 'string' && input.dir.trim() !== '' ? path.resolve(input.dir.trim()) : null
+    if (this.entries.size >= 32) return fail('bad-request', 'too many servers (32 max)')
+    if (dir !== null) {
+      const duplicate = [...this.entries.values()].find((instance) => instance.serverDir === dir)
+      if (duplicate !== undefined) return fail('bad-request', `directory already bound to "${duplicate.name}"`)
+      try {
+        if (!fs.statSync(dir).isDirectory()) return fail('invalid-dir', `not a directory: ${dir}`)
+      } catch {
+        return fail('invalid-dir', `directory does not exist: ${dir}`)
+      }
+    }
+    const record = {
+      id: newServerId(),
+      name: typeof input?.name === 'string' && input.name.trim() !== ''
+        ? input.name.trim().slice(0, 80)
+        : (dir === null ? '新服务器' : defaultServerName(dir)),
+      fixed: false,
+      createdAt: Date.now(),
+      serverDir: null,
+      launch: defaultLaunch(),
+      quickCommands: this.sharedQuick,
+      pid: null,
+      lastOwner: null,
+      settings: { ...this.shared },
+      jobs: [],
+    }
+    const instance = new McServerManager(record)
+    instance.host = this.host
+    instance.config = this.config
+    this.entries.set(instance.id, instance)
+    if (dir !== null) {
+      const bound = instance.bind(dir)
+      if (!bound.ok) {
+        this.entries.delete(instance.id)
+        instance.destroy()
+        return bound
+      }
+    }
+    instance.applySettingsSideEffects()
+    this.persist()
+    this.broadcastState(instance)
+    return ok({ id: instance.id, server: instance.status(), servers: this.list() })
+  }
+
+  /** Remove an entry; refused while its server is running or a leftover process lives. */
+  remove(id) {
+    const instance = this.entries.get(id)
+    if (instance === undefined) return fail('bad-request', `unknown server: ${id}`)
+    if (instance.fixed === true) return fail('bad-request', 'the default server cannot be removed')
+    // A non-default entry may stay; only the fixed default is protected.
+    if (instance.child !== null) return fail('already-running', 'stop this server before removing it')
+    if (instance.checkOrphan() !== null) return fail('orphan-running', 'end the leftover server process before removing this server')
+    instance.destroy()
+    this.entries.delete(id)
+    this.selected.delete(id)
+    this.persist()
+    return ok({ servers: this.list() })
+  }
+
+  /** Rename an entry. */
+  rename(id, name) {
+    const instance = this.entries.get(id)
+    if (instance === undefined) return fail('bad-request', `unknown server: ${id}`)
+    if (typeof name !== 'string' || name.trim() === '') return fail('bad-request', 'a name is required')
+    instance.name = name.trim().slice(0, 80)
+    this.persist()
+    this.broadcastState(instance)
+    return ok({ server: instance.status(), servers: this.list() })
+  }
+
+  /** Keep the per-tab selection so a reload restores the last server. */
+  select(tabId, serverId) {
+    if (typeof tabId !== 'string' || tabId === '') return
+    if (typeof serverId === 'string' && this.entries.has(serverId)) this.selected.set(tabId, serverId)
+    else this.selected.delete(tabId)
+  }
+
+  selectedFor(tabId) {
+    if (typeof tabId !== 'string' || tabId === '') return null
+    return this.selected.get(tabId) ?? null
+  }
+
+  /**
+   * Push one state snapshot to every long-poller, so any tab watching any
+   * server sees status changes without per-server subscriptions.
+   */
+  broadcastState(changed) {
+    for (const instance of this.entries.values()) {
+      instance.pushState()
+      for (const wake of [...(this.waiters.get(instance.id) ?? [])]) wake()
+    }
+  }
+
+  /** Start the optional heartbeat: periodic orphan re-check and wakeups. */
+  startHeartbeat() {
+    if (this.heartbeat !== null) return
+    this.heartbeat = setInterval(() => {
+      for (const instance of this.entries.values()) {
+        instance.checkOrphan()
+        for (const wake of [...(this.waiters.get(instance.id) ?? [])]) wake()
+      }
+    }, 20000)
+    this.heartbeat.unref?.()
+  }
+
+  /** Stop background timers and close log sinks (plugin dispose). */
+  shutdown() {
+    if (this.heartbeat !== null) clearInterval(this.heartbeat)
+    this.heartbeat = null
+    for (const instance of this.entries.values()) {
+      instance.stopMetrics()
+      instance.stopPlayerPoll()
+      if (instance.jobTimer !== null) clearTimeout(instance.jobTimer)
+      instance.jobTimer = null
+      instance.logSink?.close()
+      instance.logSink = null
+    }
+  }
+
+  /** Apply the shared settings to every entry (new servers inherit them). */
+  updateSettings(patch) {
+    const next = sanitizeSettings(patch, this.shared)
+    if (next.rcon.password === '••••••') next.rcon.password = this.shared.rcon.password
+    this.shared = next
+    for (const instance of this.entries.values()) {
+      const backupDir = instance.settings.backupDir
+      instance.settings = { ...instance.settings, ...next, rcon: { ...instance.settings.rcon, ...next.rcon } }
+      // A blank shared backupDir leaves a server's own choice alone.
+      if (next.backupDir === '') instance.settings.backupDir = backupDir
+      instance.applySettingsSideEffects()
+      instance.pushState()
+    }
+    this.persist()
+    return ok(this.statusOf(this.get()))
+  }
+
+  /** Aggregate status for the switch bar and tool: the whole collection. */
+  statusOf(instance) {
+    return instance === undefined ? null : instance.status()
+  }
+
+  /** Resolve which entry a route/tool call targets. */
+  target(args) {
+    const id = typeof args === 'string' ? args : (args && typeof args.server === 'string' ? args.server : undefined)
+    const instance = this.get(id)
+    if (instance === undefined) return fail('bad-request', 'no server entry exists yet')
+    return ok(instance)
+  }
+}
+
+/** Stable identity of this Host process, recorded in started servers' state. */
+function ownerId() {
+  if (globalThis.__dshMcServerConsoleOwner === undefined) {
+    globalThis.__dshMcServerConsoleOwner = `${process.pid}-${randomUUID().slice(0, 8)}`
+  }
+  return globalThis.__dshMcServerConsoleOwner
+}
+
+/** Persist through the registry from a manager instance. */
+function persistAll() {
+  getRegistry().persist()
+}
+
+/** The directory a manager instance currently binds (for orphan matching). */
+function serverDirOf(dir) {
+  return dir
+}
+
+/** The live registry (loading is deferred until apply, so a fresh module import has no side effects). */
+const registry = getRegistry()
 
 /* ------------------------------------------------------------------ *
  * HTTP routes
@@ -2032,15 +2572,79 @@ function responseOf(result) {
   return result.ok ? json(result) : json(result, result.error.code === 'bad-request' ? 400 : 409)
 }
 
+/** Resolve `?server=<id>` from a GET request to the live entry. */
+function targetFromRequest(request) {
+  const url = new URL(request.url)
+  return registry.get(url.searchParams.get('server') ?? undefined)
+}
+
+/** Resolve a POST body's `server` field to the live entry. */
+function targetFromBody(body) {
+  return registry.get(typeof body?.server === 'string' ? body.server : undefined)
+}
+
 /** The exact Fetch routes this plugin serves to the sidebar panel. */
 function buildRoutes() {
   return [
     {
+      path: `${ROUTE_PREFIX}/servers`,
+      methods: ['GET', 'HEAD'],
+      requestBody: 'buffered',
+      async fetch(request) {
+        const url = new URL(request.url)
+        const tab = url.searchParams.get('tab') ?? ''
+        return json(ok({ servers: registry.list(), selected: registry.selectedFor(tab), shared: registry.shared }))
+      },
+    },
+    {
+      path: `${ROUTE_PREFIX}/servers/add`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      async fetch(request) {
+        const body = await readJsonBody(request)
+        if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
+        return responseOf(await registry.add(body))
+      },
+    },
+    {
+      path: `${ROUTE_PREFIX}/servers/remove`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      async fetch(request) {
+        const body = await readJsonBody(request)
+        if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
+        return responseOf(registry.remove(body.server))
+      },
+    },
+    {
+      path: `${ROUTE_PREFIX}/servers/rename`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      async fetch(request) {
+        const body = await readJsonBody(request)
+        if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
+        return responseOf(registry.rename(body.server, body.name))
+      },
+    },
+    {
+      path: `${ROUTE_PREFIX}/servers/select`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      async fetch(request) {
+        const body = await readJsonBody(request)
+        if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
+        registry.select(body.tab, body.server)
+        return json(ok({ servers: registry.list(), selected: registry.selectedFor(body.tab) }))
+      },
+    },
+    {
       path: `${ROUTE_PREFIX}/state`,
       methods: ['GET', 'HEAD'],
       requestBody: 'buffered',
-      async fetch() {
-        return json(ok(manager.status()))
+      async fetch(request) {
+        const instance = targetFromRequest(request)
+        if (instance === undefined) return json(ok(null))
+        return json(ok(instance.status()))
       },
     },
     {
@@ -2051,7 +2655,9 @@ function buildRoutes() {
         const url = new URL(request.url)
         const since = Number(url.searchParams.get('since') ?? '0')
         const wait = Number(url.searchParams.get('wait') ?? '0')
-        const result = await manager.waitEvents(since, wait, request.signal)
+        const instance = targetFromRequest(request)
+        if (instance === undefined) return json(ok({ events: [], cursor: 0, overflow: false, state: null }))
+        const result = await waitForInstance(instance, since, wait, request.signal)
         return json(ok(result))
       },
     },
@@ -2063,7 +2669,9 @@ function buildRoutes() {
         const url = new URL(request.url)
         const since = Number(url.searchParams.get('since') ?? '0')
         const limit = Number(url.searchParams.get('limit') ?? '100')
-        return json(ok(manager.logs(since, limit)))
+        const instance = targetFromRequest(request)
+        if (instance === undefined) return json(ok({ lines: [], cursor: 0, state: null }))
+        return json(ok(instance.logs(since, limit)))
       },
     },
     {
@@ -2073,23 +2681,30 @@ function buildRoutes() {
       async fetch(request) {
         const url = new URL(request.url)
         const since = Number(url.searchParams.get('since') ?? '0')
-        return json(ok(manager.perfData(since)))
+        const instance = targetFromRequest(request)
+        if (instance === undefined) return json(ok({ samples: [], latest: null, state: null }))
+        return json(ok(instance.perfData(since)))
       },
     },
     {
       path: `${ROUTE_PREFIX}/errors`,
       methods: ['GET', 'HEAD'],
       requestBody: 'buffered',
-      async fetch() {
-        return json(ok({ groups: manager.errorList(), total: manager.status().errors }))
+      async fetch(request) {
+        const instance = targetFromRequest(request)
+        if (instance === undefined) return json(ok({ groups: [], total: { groups: 0, total: 0 } }))
+        return json(ok({ groups: instance.errorList(), total: instance.status().errors }))
       },
     },
     {
       path: `${ROUTE_PREFIX}/errors/clear`,
       methods: ['POST'],
       requestBody: 'buffered',
-      async fetch() {
-        return responseOf(manager.clearErrors())
+      async fetch(request) {
+        const body = await readJsonBody(request)
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(instance.clearErrors())
       },
     },
     {
@@ -2099,20 +2714,24 @@ function buildRoutes() {
       async fetch(request) {
         const body = await readJsonBody(request)
         if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        const all = manager.errorList()
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        const all = instance.errorList()
         const keys = Array.isArray(body.keys) ? body.keys : (typeof body.key === 'string' ? [body.key] : [])
         const groups = keys.length === 0 ? all : all.filter((group) => keys.includes(group.key))
         if (groups.length === 0) return responseOf(fail('bad-request', 'no matching error group'))
         const title = typeof body.title === 'string' && body.title !== '' ? body.title : `MC 报错分析 · ${groups[0].plugin ?? groups[0].cause}`
-        return responseOf(await manager.createAgentTask({ title, prompt: manager.errorPrompt(groups), cwd: body.cwd }))
+        return responseOf(await instance.createAgentTask({ title, prompt: instance.errorPrompt(groups), cwd: body.cwd }))
       },
     },
     {
       path: `${ROUTE_PREFIX}/jobs`,
       methods: ['GET', 'HEAD'],
       requestBody: 'buffered',
-      async fetch() {
-        return json(manager.listJobs())
+      async fetch(request) {
+        const instance = targetFromRequest(request)
+        if (instance === undefined) return json(ok({ jobs: [], enabled: false }))
+        return json(instance.listJobs())
       },
     },
     {
@@ -2122,7 +2741,9 @@ function buildRoutes() {
       async fetch(request) {
         const body = await readJsonBody(request)
         if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        return responseOf(manager.saveJob(body.job ?? body, typeof body.id === 'string' ? body.id : undefined))
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(instance.saveJob(body.job ?? body, typeof body.id === 'string' ? body.id : undefined))
       },
     },
     {
@@ -2132,7 +2753,9 @@ function buildRoutes() {
       async fetch(request) {
         const body = await readJsonBody(request)
         if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        return responseOf(manager.deleteJob(body.id))
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(instance.deleteJob(body.id))
       },
     },
     {
@@ -2142,7 +2765,9 @@ function buildRoutes() {
       async fetch(request) {
         const body = await readJsonBody(request)
         if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        return responseOf(manager.toggleJob(body.id, body.enabled === true))
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(instance.toggleJob(body.id, body.enabled === true))
       },
     },
     {
@@ -2152,7 +2777,9 @@ function buildRoutes() {
       async fetch(request) {
         const body = await readJsonBody(request)
         if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        return responseOf(await manager.runJobNow(body.id))
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(await instance.runJobNow(body.id))
       },
     },
     {
@@ -2160,7 +2787,7 @@ function buildRoutes() {
       methods: ['GET', 'HEAD'],
       requestBody: 'buffered',
       async fetch() {
-        return json(ok({ settings: manager.publicSettings(), defaults: DEFAULT_SETTINGS }))
+        return json(ok({ settings: registry.get()?.publicSettings() ?? DEFAULT_SETTINGS, shared: registry.shared, defaults: DEFAULT_SETTINGS }))
       },
     },
     {
@@ -2170,7 +2797,7 @@ function buildRoutes() {
       async fetch(request) {
         const body = await readJsonBody(request)
         if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        return responseOf(manager.updateSettings(body.settings ?? body))
+        return responseOf(registry.updateSettings(body.settings ?? body))
       },
     },
     {
@@ -2188,7 +2815,8 @@ function buildRoutes() {
           return responseOf(fail('invalid-dir', `directory does not exist: ${resolved}`))
         }
         try {
-          const launch = detectLaunch(resolved, manager.config ?? {})
+          const instance = targetFromRequest(request)
+          const launch = detectLaunch(resolved, instance?.config ?? {}, instance?.launchConfig ?? defaultLaunch())
           return json(ok({ path: resolved, kind: launch.kind, launch: launch.display }))
         } catch (error) {
           return responseOf(fail(error instanceof LaunchError ? error.code : 'invalid-dir', error.message))
@@ -2202,15 +2830,36 @@ function buildRoutes() {
       async fetch(request) {
         const body = await readJsonBody(request)
         if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        return responseOf(manager.bind(body.dir))
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        const result = instance.bind(body.dir)
+        if (result.ok) registry.broadcastState(instance)
+        return responseOf(result)
+      },
+    },
+    {
+      path: `${ROUTE_PREFIX}/launch`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      async fetch(request) {
+        const body = await readJsonBody(request)
+        if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(instance.updateLaunch(body.launch ?? body))
       },
     },
     {
       path: `${ROUTE_PREFIX}/start`,
       methods: ['POST'],
       requestBody: 'buffered',
-      async fetch() {
-        return responseOf(await manager.start())
+      async fetch(request) {
+        const body = (await readJsonBody(request)) ?? {}
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        const result = await instance.start()
+        if (result.ok) registry.broadcastState(instance)
+        return responseOf(result)
       },
     },
     {
@@ -2219,23 +2868,33 @@ function buildRoutes() {
       requestBody: 'buffered',
       async fetch(request) {
         const body = (await readJsonBody(request)) ?? {}
-        return responseOf(manager.stop(body.force === true))
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(instance.stop(body.force === true))
       },
     },
     {
       path: `${ROUTE_PREFIX}/drop-orphan`,
       methods: ['POST'],
       requestBody: 'buffered',
-      async fetch() {
-        return responseOf(await manager.dropOrphan())
+      async fetch(request) {
+        const body = (await readJsonBody(request)) ?? {}
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(await instance.dropOrphan())
       },
     },
     {
       path: `${ROUTE_PREFIX}/restart`,
       methods: ['POST'],
       requestBody: 'buffered',
-      async fetch() {
-        return responseOf(await manager.restart())
+      async fetch(request) {
+        const body = (await readJsonBody(request)) ?? {}
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        const result = await instance.restart()
+        if (result.ok) registry.broadcastState(instance)
+        return responseOf(result)
       },
     },
     {
@@ -2245,7 +2904,9 @@ function buildRoutes() {
       async fetch(request) {
         const body = await readJsonBody(request)
         if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        return responseOf(manager.command(body.command))
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(instance.command(body.command))
       },
     },
     {
@@ -2255,15 +2916,20 @@ function buildRoutes() {
       async fetch(request) {
         const body = await readJsonBody(request)
         if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        return responseOf(manager.setQuickCommands(body.quickCommands))
+        const instance = targetFromBody(body) ?? registry.get()
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(instance.setQuickCommands(body.quickCommands))
       },
     },
     {
       path: `${ROUTE_PREFIX}/backup`,
       methods: ['POST'],
       requestBody: 'buffered',
-      async fetch() {
-        return responseOf(await manager.backupNow('manual'))
+      async fetch(request) {
+        const body = (await readJsonBody(request)) ?? {}
+        const instance = targetFromBody(body)
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(await instance.backupNow('manual'))
       },
     },
     {
@@ -2271,12 +2937,49 @@ function buildRoutes() {
       methods: ['POST'],
       requestBody: 'buffered',
       async fetch(request) {
-        const body = await readJsonBody(request)
-        if (body === undefined || typeof body !== 'object') return responseOf(fail('bad-request', 'a JSON body is required'))
-        return responseOf(await manager.rconCommand('list'))
+        const body = (await readJsonBody(request)) ?? {}
+        const instance = targetFromBody(body) ?? registry.get()
+        if (instance === undefined) return responseOf(fail('bad-request', 'no server entry exists yet'))
+        return responseOf(await instance.rconCommand('list'))
       },
     },
   ]
+}
+
+  /** Wake every long-poller waiting on one entry. */
+function notifyWaiters(id) {
+  const set = registry.waiters.get(id)
+  if (set === undefined) return
+  for (const wake of [...set]) wake()
+}
+
+/**
+ * Long-poll one server's events. Each entry keeps its own waiters; any event
+ * pushed by that entry (including state and perf) wakes them.
+ */
+function waitForInstance(instance, since, waitMs, signal) {
+  return new Promise((resolve) => {
+    const result = instance.eventsAfter(since)
+    if (result.events.length > 0 || waitMs <= 0) {
+      resolve(result)
+      return
+    }
+    let settled = false
+    const set = registry.waiters.get(instance.id) ?? new Set()
+    registry.waiters.set(instance.id, set)
+    const finish = () => {
+      if (settled) return
+      settled = true
+      set.delete(wake)
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', finish)
+      resolve(instance.eventsAfter(since))
+    }
+    const wake = () => finish()
+    const timer = setTimeout(finish, Math.min(waitMs, 25000))
+    set.add(wake)
+    signal?.addEventListener('abort', finish, { once: true })
+  })
 }
 
 /* ------------------------------------------------------------------ *
@@ -2303,7 +3006,7 @@ function renderToolResult(_args, value) {
 function buildTool() {
   return {
     name: 'mc_server',
-    description: 'Control the bound Minecraft server (Pumpkin or a Java server jar) and read what it reports: status, start/stop/restart, console commands, recent output, performance samples, grouped errors, scheduled jobs, and settings. The same server the sidebar console panel shows.',
+    description: 'Control the bound Minecraft servers (one or more) and read what they report: list/add/remove servers and switch the active one; status, start/stop/restart, console commands, recent output, performance samples, grouped errors, scheduled jobs, launch arguments (including authlib-injector), and settings. The same servers the sidebar console panel shows.',
     parameters: {
       type: 'object',
       properties: {
@@ -2313,22 +3016,28 @@ function buildTool() {
             'status', 'start', 'stop', 'restart', 'command', 'logs', 'bind', 'drop-orphan',
             'perf', 'errors', 'errors-task', 'schedule-list', 'schedule-save', 'schedule-delete',
             'schedule-toggle', 'schedule-run', 'settings-get', 'settings-set', 'backup', 'players',
+            'servers', 'server-add', 'server-remove', 'server-rename', 'server-select', 'launch-get', 'launch-set',
           ],
           description: [
             'What to do:',
+            '`servers` lists every server entry (id, name, dir, phase) and which one is active;',
+            '`server-add` adds an entry (optionally with `dir`); `server-remove` removes a non-default one;',
+            '`server-rename` and `server-select` manage names and the active entry;',
             '`status` reports phase, readiness, uptime, players and counters;',
             '`start`/`stop`/`restart` control the process; `command` sends one console command;',
-            '`logs` reads recent console lines; `bind` binds a server directory;',
+            '`logs` reads recent console lines; `bind` binds a server directory to the entry;',
             '`drop-orphan` ends a leftover server process the panel does not manage;',
             '`perf` returns CPU/RSS/thread/disk samples; `errors` lists failures grouped by plugin and cause;',
             '`errors-task` opens a new conversation with a diagnosis prompt for those errors;',
             '`schedule-list`/`schedule-save`/`schedule-delete`/`schedule-toggle`/`schedule-run` manage timed jobs;',
+            '`launch-get`/`launch-set` read or change java command, JVM args, memory and authlib-injector settings;',
             '`settings-get`/`settings-set` read or change opt-in features; `backup` archives the worlds;',
             '`players` returns the last parsed player list.',
           ].join(' '),
         },
+        server: { type: 'string', description: 'Entry id for any per-server action; omit to use the active server.' },
         command: { type: 'string', description: 'Console command for `action: command`, without a leading slash, e.g. `op Steve`.' },
-        dir: { type: 'string', description: 'Absolute server directory for `action: bind`; it must contain a Pumpkin binary, a server jar, or a start script.' },
+        dir: { type: 'string', description: 'Absolute server directory for `action: bind`/`server-add`; it must contain a Pumpkin binary, a server jar, or a start script.' },
         since: { type: 'integer', description: 'For `logs`/`perf`: return rows after this sequence or timestamp.' },
         limit: { type: 'integer', description: 'For `logs`: at most this many lines, 1–1000 (default 100).' },
         keys: { type: 'array', items: { type: 'string' }, description: 'For `errors-task`: error group keys to include; omit for all groups.' },
@@ -2336,6 +3045,8 @@ function buildTool() {
         id: { type: 'string', description: 'For `schedule-delete`/`schedule-toggle`/`schedule-run`: job id.' },
         enabled: { type: 'boolean', description: 'For `schedule-toggle`: target state.' },
         settings: { type: 'object', additionalProperties: true, description: 'For `settings-set`: partial settings, e.g. { autoRestart: true, persistLog: true }.' },
+        name: { type: 'string', description: 'For `server-add`/`server-rename`: display name.' },
+        launch: { type: 'object', additionalProperties: true, description: 'For `launch-set`: { javaCommand?, beforeArgs?, javaArgs?, afterArgs?, memoryMb?, authlib? }. `authlib` = { enabled, jar, apiRoot, options? }; when enabled, `-javaagent:<jar>=<apiRoot>` is added to a Java launch.' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -2354,33 +3065,47 @@ function buildTool() {
       render: renderToolResult,
     },
     async execute(args) {
+      const pick = () => registry.get(args.server)
       const run = async () => {
+        if (['servers', 'server-add', 'server-remove', 'server-rename', 'server-select'].includes(args.action)) {
+          switch (args.action) {
+            case 'servers': return ok({ servers: registry.list(), active: registry.get(args.server)?.id ?? null })
+            case 'server-add': return await registry.add({ dir: args.dir, name: args.name })
+            case 'server-remove': return registry.remove(args.server ?? registry.get(args.server)?.id)
+            case 'server-rename': return registry.rename(args.server ?? registry.get()?.id, args.name)
+            case 'server-select': return ok({ servers: registry.list(), active: registry.get(args.server)?.id ?? null })
+          }
+        }
+        const instance = pick()
+        if (instance === undefined) return fail('bad-request', 'no server entry exists yet; use `server-add` first')
         switch (args.action) {
-          case 'status': return ok(manager.status())
-          case 'players': return ok(manager.players)
-          case 'start': return await manager.start()
-          case 'stop': return manager.stop(false)
-          case 'restart': return await manager.restart()
-          case 'command': return manager.command(args.command)
-          case 'logs': return ok(manager.logs(args.since, args.limit))
-          case 'perf': return ok(manager.perfData(args.since))
-          case 'errors': return ok({ groups: manager.errorList(), total: manager.status().errors })
+          case 'status': return ok(instance.status())
+          case 'players': return ok(instance.players)
+          case 'start': return await instance.start()
+          case 'stop': return instance.stop(false)
+          case 'restart': return await instance.restart()
+          case 'command': return instance.command(args.command)
+          case 'logs': return ok(instance.logs(args.since, args.limit))
+          case 'perf': return ok(instance.perfData(args.since))
+          case 'errors': return ok({ groups: instance.errorList(), total: instance.status().errors })
           case 'errors-task': {
-            const all = manager.errorList()
+            const all = instance.errorList()
             const groups = Array.isArray(args.keys) && args.keys.length > 0 ? all.filter((group) => args.keys.includes(group.key)) : all
             if (groups.length === 0) return fail('bad-request', 'no error group to analyse')
-            return await manager.createAgentTask({ title: `MC 报错分析 · ${groups[0].plugin ?? groups[0].cause}`, prompt: manager.errorPrompt(groups) })
+            return await instance.createAgentTask({ title: `MC 报错分析 · ${groups[0].plugin ?? groups[0].cause}`, prompt: instance.errorPrompt(groups) })
           }
-          case 'schedule-list': return manager.listJobs()
-          case 'schedule-save': return manager.saveJob(args.job ?? {}, args.id)
-          case 'schedule-delete': return manager.deleteJob(args.id)
-          case 'schedule-toggle': return manager.toggleJob(args.id, args.enabled === true)
-          case 'schedule-run': return await manager.runJobNow(args.id)
-          case 'settings-get': return ok({ settings: manager.publicSettings(), defaults: DEFAULT_SETTINGS })
-          case 'settings-set': return manager.updateSettings(args.settings ?? {})
-          case 'backup': return await manager.backupNow('tool')
-          case 'bind': return manager.bind(args.dir)
-          case 'drop-orphan': return await manager.dropOrphan()
+          case 'schedule-list': return instance.listJobs()
+          case 'schedule-save': return instance.saveJob(args.job ?? {}, args.id)
+          case 'schedule-delete': return instance.deleteJob(args.id)
+          case 'schedule-toggle': return instance.toggleJob(args.id, args.enabled === true)
+          case 'schedule-run': return await instance.runJobNow(args.id)
+          case 'settings-get': return ok({ settings: instance.publicSettings(), defaults: DEFAULT_SETTINGS })
+          case 'settings-set': return registry.updateSettings(args.settings ?? {})
+          case 'backup': return await instance.backupNow('tool')
+          case 'bind': return instance.bind(args.dir)
+          case 'drop-orphan': return await instance.dropOrphan()
+          case 'launch-get': return ok({ launch: instance.launchConfig, preview: instance.status().launchPreview })
+          case 'launch-set': return instance.updateLaunch(args.launch ?? {})
           default: return fail('bad-request', `unknown action: ${args.action}`)
         }
       }
@@ -2403,14 +3128,9 @@ function buildTool() {
  * @param {object} config row config (tunables).
  */
 export function apply(ctx, config) {
-  manager.config = config ?? {}
-  if (manager.host === null) manager.host = ctx
-  manager.applySettingsSideEffects()
-  if (manager.settings.autostart && manager.serverDir !== null && manager.phase === 'stopped' && manager.checkOrphan() === null) {
-    const timer = setTimeout(() => { void manager.start() }, 1200)
-    timer.unref?.()
-    ctx.effect(() => () => clearTimeout(timer))
-  }
+  registry.host = ctx
+  registry.config = config ?? {}
+  registry.load()
   const connection = ctx.get('connection')
   const routes = buildRoutes()
   for (const route of routes) {
@@ -2419,12 +3139,28 @@ export function apply(ctx, config) {
   }
   const disposeTool = ctx.tools.register(buildTool())
   ctx.effect(() => disposeTool)
+  // Start anything that was running before the stop, then anything configured
+  // to autostart. Both happen once, on activation.
+  for (const instance of registry.entries.values()) {
+    instance.migrateStateWake = undefined
+    if (instance.phase === 'stopped' && instance.settings.autostart && instance.serverDir !== null && instance.checkOrphan() === null) {
+      const timer = setTimeout(() => {
+        if (instance.phase !== 'stopped') return
+        void instance.start().then((result) => {
+          if (!result.ok) instance.push({ type: 'line', stream: 'system', code: 'line.spawn-failed', params: { message: result.error.message }, text: `[mc-server-console] autostart failed: ${result.error.message}` })
+        })
+      }, 1200)
+      timer.unref?.()
+      const captured = timer
+      ctx.effect(() => () => clearTimeout(captured))
+    }
+    instance.stopMetrics()
+    instance.stopPlayerPoll()
+    instance.applySettingsSideEffects()
+  }
   ctx.effect(() => () => {
-    manager.stopMetrics()
-    manager.stopPlayerPoll()
-    if (manager.jobTimer !== null) clearTimeout(manager.jobTimer)
-    manager.jobTimer = null
-    manager.logSink?.close()
-    manager.logSink = null
-  })
+    // Leave every entry's state in memory: a module replacement keeps the
+    // registry, so only timers and file handles are released here.
+    registry.shutdown()
+  }, 'mc-server-console: timers')
 }

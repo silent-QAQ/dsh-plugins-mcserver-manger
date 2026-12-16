@@ -2,11 +2,19 @@
 
 ![侧边栏中的 MC 服务器控制台：状态栏、子导航与控制台输出](docs/preview.svg)
 
-在 DeepSeek Harness（DSH）右侧边栏管理一台 Minecraft 服务器。绑定服务器目录后可以启动、关闭、重启进程，从输入框或常用指令发送控制台指令，并实时跟随输出；面板分为**控制台 / 性能 / 报错 / 计划 / 设置**五个分区，同时把这套能力暴露为智能体工具 `mc_server`。
+在 DeepSeek Harness（DSH）右侧边栏管理一台或多台 Minecraft 服务器：顶部切换条列出所有已添加的服务器，点击即可切换，每个服务器保有独立的状态、输出、性能、报错、计划任务与启动参数。绑定目录后可启动、关闭、重启进程，发送控制台指令并实时跟随输出；面板分为**控制台 / 性能 / 报错 / 计划 / 设置**五个分区，同时把这套能力暴露为智能体工具 `mc_server`。
 
 支持任意「能往 stdin 写指令」的服务端：Pumpkin 可执行文件、`server.jar`（Java 服务端）、`start.sh` / `run.sh` 启动脚本，或自定义启动命令。
 
 ## 功能
+
+### 多服务器与切换
+
+- 面板最上方是**服务器切换条**：每个按钮显示该服务器的名称与状态点（运行中 / 启动中），点击即切换当前管理的服务器；右侧 `＋` 添加新条目。
+- 添加条目时可填名称与服务器目录（目录可稍后绑定），会拒绝重复绑定同一目录。
+- 切换时面板会立即换成该服务器的状态、日志、性能、报错与计划任务；浏览器刷新后会恢复上次选中的服务器。
+- 条目可重命名；非默认条目在停止状态下可移除（运行中有子进程或遗留进程时会拒绝）。
+- 默认条目（首次使用的第一个条目）保留自己的绑定目录，不能改绑到别的目录。
 
 ### 控制台
 
@@ -44,6 +52,26 @@
 ### 设置
 
 集中开关会影响服务器行为或占用磁盘的功能，并调整采样与刷新间隔。每个开关都标注是否「默认关闭」。
+
+### 启动参数与 authlib-injector
+
+在设置的「启动参数」编辑当前服务器的 Java 启动方式（仅 Java 服务端生效，启动脚本 / Pumpkin 会提示参数不生效）。字段按固定顺序拼接：
+
+```
+${java}  ${beforeArgs}  -jar ${jar}  ${server args}  ${authlib}  ${afterArgs}  [-Xmx${memoryMb}M]
+```
+
+- `javaCommand`：Java 可执行路径，留空用 `java`。
+- `beforeArgs`：`-jar` 之前的 JVM 参数，例如 `-Dfile.encoding=UTF-8 -XX:+UseG1GC`。
+- `javaArgs`：`-jar` 之后的服务端参数，默认 `nogui`。
+- `afterArgs`：最后追加的 JVM 参数（`-D` 等）。
+- `memoryMb`：大于 0 且命令里没有 `-Xmx` 时自动追加 `-Xmx<N>M`。
+- **authlib-injector 快捷配置**：打开开关，填写 `authlib-injector.jar` 路径与验证服务器地址（如 `https://littleskin.cn/api/yggdrasil`），面板会生成
+  `-javaagent:<jar>=<验证服务器地址>` 以及可选的高级参数（`-Dauthlibinjector.noLogFile`、`-Dauthlibinjector.usernameCheck`、`-Dauthlibinjector.httpdPort` 等）；
+  地址校验要求 http(s)，外网必须 https，且拒绝内嵌用户名密码。面板提供 LittleSkin 等常用地址的一键填入。
+- 参数会实际展示在「实际启动命令」里，保存前就能确认拼接结果；面板还会提示 `-Xmx` 是否被重复指定。
+- 配置随服务器条目持久化到 `state.json`；停止状态下才能修改。
+- 命令按 shell 风格引号切分，路径带空格时用引号包住即可；`javaCommand` 可带自己的参数前缀。
 
 ## 默认关闭的功能
 
@@ -102,13 +130,15 @@ ln -s /path/to/dsh-plugins-mcserver-manger \
 
 | 分类 | 动作 |
 |---|---|
+| 服务器 | `servers` `server-add` `server-remove` `server-rename` `server-select` |
 | 进程 | `status` `start` `stop` `restart` `drop-orphan` `command` |
+| 启动参数 | `launch-get` `launch-set` |
 | 观测 | `logs` `perf` `players` `errors` |
 | 报错 | `errors-task`（按分组新建对话） |
 | 计划 | `schedule-list` `schedule-save` `schedule-delete` `schedule-toggle` `schedule-run` |
 | 其他 | `bind` `settings-get` `settings-set` `backup` |
 
-`schedule-save` 接受 `{ title, trigger, actions, agent, enabled }`；`settings-set` 接受部分设置对象并与磁盘状态合并。
+`schedule-save` 接受 `{ title, trigger, actions, agent, enabled }`；`settings-set` 接受部分设置对象并与磁盘状态合并。每个按服务器动作可选 `server` 指定条目 id（省略用当前选中的那个）；`launch-set` 接受 `{ javaCommand?, beforeArgs?, javaArgs?, afterArgs?, memoryMb?, authlib? }`。
 
 ## 持久化与安全
 
@@ -123,9 +153,9 @@ ln -s /path/to/dsh-plugins-mcserver-manger \
 三套测试都不需要真实的 DSH 进程，各自使用临时 `$DSH_HOME`，不会影响正在运行的服务器或真实绑定：
 
 ```bash
-node test/host.test.mjs     # 路由、工具、启动/就绪、报错分组、计划任务、设置、迁移（85 项）
-node test/client.test.mjs   # 面板渲染与交互：子导航、合并、ANSI、搜索、各分区（43 项）
-node test/smoketest.mjs     # 端到端：检测、绑定、启停、指令、遗留进程（38 项）
+node test/host.test.mjs     # 路由、工具、多服务器、启动参数与 authlib、启动/就绪、报错、计划、设置、迁移（129 项）
+node test/client.test.mjs   # 面板渲染与交互：切换条、启动参数编辑器、子导航、合并、ANSI、搜索（69 项）
+node test/smoketest.mjs     # 端到端：检测、绑定、启停、指令、遗留进程、模块重载（41 项）
 ```
 
 `test/host.test.mjs` 用一个假服务端脚本模拟 Pumpkin 输出、`list` 回复与异常堆栈；`test/client.test.mjs` 用极简 React/DOM 垫片渲染面板并断言生成的树。
@@ -133,6 +163,9 @@ node test/smoketest.mjs     # 端到端：检测、绑定、启停、指令、�
 ## 已知限制
 
 - 报错分组与性能采样是内存态，DSH 重启后清空。
+- 最多 32 个服务器条目；每个条目限制 50 个计划任务。
+- 启动参数只在 Java 服务端生效；`start.sh` / Pumpkin 的启动行由它们自己决定。
+- authlib-injector 的 jar 与验证地址只是拼入参数，面板不下载也不校验 jar 是否可用。
 - 就绪检测依赖日志（`Done (`）或端口探测；两者都不满足的冷启动会在 `readyTimeoutMs`（默认 180 秒）后按已启动处理。
 - 面板通过 `list` 回复统计人数，需要服务端允许该指令；人数最长一个刷新周期（默认 60 秒）更新一次。
 - 平台：Linux / macOS 为主；Windows 下检测 `pumpkin.exe` 与 `start.bat`，优雅关闭与备份路径未在 Windows 上验证。

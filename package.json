@@ -1,6 +1,6 @@
 {
   "name": "@local/mc-server-console",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -30,7 +30,7 @@
       ]
     }
   },
-  "description": "Minecraft server console tab for the DSH sidebar: live output with filtering and ANSI colors, performance sampling, error inbox with one-click agent analysis, scheduled jobs, and an opt-in settings panel.",
+  "description": "Minecraft server console tab for the DSH sidebar: manage several servers and switch between them, live output with filtering and ANSI colors, performance sampling, an error inbox with one-click agent analysis, scheduled jobs, custom launch arguments with authlib-injector support, and an opt-in settings panel.",
   "repository": {
     "type": "git",
     "url": "https://github.com/silent-QAQ/dsh-plugins-mcserver-manger.git"

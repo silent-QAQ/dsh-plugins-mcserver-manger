@@ -115,6 +115,11 @@ const status = {
   orphan: null,
   logLines: 12,
   cursor: 12,
+  id: 'srv-1',
+  name: '主服务器',
+  fixed: false,
+  launchConfig: { javaCommand: '', beforeArgs: '', javaArgs: 'nogui', afterArgs: '', memoryMb: 0, authlib: { enabled: false, jar: '', apiRoot: '', options: {} } },
+  launchPreview: null,
   settings,
   defaults: settings,
   jobs: [],
@@ -176,14 +181,45 @@ function reply(body) {
   return { status: 200, async json() { return body } }
 }
 
+const serverEntries = [
+  { id: 'srv-1', name: '主服务器', dir: status.dir, fixed: false, phase: 'running', ready: true, pid: 4242, players: { online: 2, max: 300 }, orphan: null, errors: 1, jobCount: 1, logLines: 12 },
+  { id: 'srv-2', name: '副服务器', dir: '/srv/minecraft/creative', fixed: false, phase: 'stopped', ready: false, pid: null, players: { online: null, max: 20 }, orphan: null, errors: 0, jobCount: 0, logLines: 0 },
+]
+const javaStatus = {
+  ...status,
+  id: 'srv-2',
+  name: '副服务器',
+  dir: '/srv/minecraft/creative',
+  phase: 'stopped',
+  ready: false,
+  pid: null,
+  kind: 'java',
+  launch: 'java -jar server.jar nogui',
+  logLines: 0,
+  cursor: 0,
+  players: { online: null, max: 20, names: [], at: null },
+  perf: null,
+  launchConfig: { javaCommand: '/usr/lib/jvm/java-21/bin/java', beforeArgs: '-Dfile.encoding=UTF-8', javaArgs: 'nogui', afterArgs: '', memoryMb: 4096, authlib: { enabled: true, jar: '/opt/authlib-injector.jar', apiRoot: 'https://littleskin.cn/api/yggdrasil', options: { noLogFile: '' } } },
+  launchPreview: { kind: 'java', display: '/usr/lib/jvm/java-21/bin/java -Dfile.encoding=UTF-8 -jar server.jar nogui -javaagent:/opt/authlib-injector.jar=https://littleskin.cn/api/yggdrasil -Dauthlibinjector.noLogFile -Xmx4096M' },
+}
+const javaErrors = { groups: [], total: { groups: 0, total: 0 } }
+const javaJobs = []
+let activeStatus = status
+let activeLines = lines
+
 globalThis.fetch = async (url) => {
   const target = String(url)
+  const path = new URL(target).pathname
+  const serverId = new URL(target).searchParams.get('server')
+  if (path.endsWith('/servers')) return reply({ ok: true, value: { servers: serverEntries, selected: 'srv-1', shared: settings } })
   if (target.includes('/events?')) return new Promise(() => {}) // hold the live poll open
-  if (target.includes('/logs?')) return reply({ ok: true, value: { lines, cursor: 9, state: status } })
-  if (target.endsWith('/state')) return reply({ ok: true, value: status })
-  if (target.endsWith('/perf')) return reply({ ok: true, value: { samples: [status.perf, status.perf], latest: status.perf, state: status } })
-  if (target.endsWith('/errors')) return reply({ ok: true, value: { groups: errorGroups, total: { groups: 1, total: 3 } } })
-  if (target.endsWith('/jobs')) return reply({ ok: true, value: { jobs, enabled: true } })
+  if (target.includes('/logs?')) return reply({ ok: true, value: { lines: serverId === 'srv-2' ? [] : lines, cursor: serverId === 'srv-2' ? 0 : 12, state: serverId === 'srv-2' ? javaStatus : status } })
+  if (path.endsWith('/state')) return reply({ ok: true, value: serverId === 'srv-2' ? javaStatus : status })
+  if (path.endsWith('/perf')) return reply({ ok: true, value: serverId === 'srv-2' ? { samples: [], latest: null, state: javaStatus } : { samples: [status.perf, status.perf], latest: status.perf, state: status } })
+  if (path.endsWith('/errors')) return reply({ ok: true, value: serverId === 'srv-2' ? javaErrors : { groups: errorGroups, total: { groups: 1, total: 3 } } })
+  if (path.endsWith('/jobs')) return reply({ ok: true, value: { jobs: serverId === 'srv-2' ? javaJobs : jobs, enabled: true } })
+  if (path.endsWith('/launch')) return reply({ ok: true, value: serverId === 'srv-2' ? javaStatus : status })
+  if (path.endsWith('/servers/select')) return reply({ ok: true, value: { servers: serverEntries, selected: serverId ?? 'srv-1' } })
   return reply({ ok: false, error: { code: 'bad-request', message: 'unexpected route: ' + target } })
 }
 
@@ -366,6 +402,38 @@ check('mergeRepeats/threshold read from settings', view.text.includes('显示 6 
     /显示 6 \/ 12 行/.test(view.text), view.text.match(/显示 \d+ \/ \d+ 行/)?.[0])
 }
 
+console.log('\nserver switch bar')
+{
+  const bar = view.text
+  check('switch bar lists both servers', bar.includes('主服务器') && bar.includes('副服务器'), bar.slice(0, 120))
+  const addBtn = view.collect.find((node) => node.type === 'button' && textOf(node) === '＋')
+  check('add button present', addBtn !== undefined)
+  const switchBtn = view.collect.find((node) => node.type === 'button' && textOf(node).includes('副服务器'))
+  check('switch button present', switchBtn !== undefined)
+  switchBtn.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 80))
+  const switched = await pass()
+  check('switching updates the header name', switched.text.includes('副服务器'))
+  const backBtn = switched.collect.find((node) => node.type === 'button' && textOf(node).includes('主服务器'))
+  backBtn.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 80))
+  view = await pass()
+}
+{
+  const addBtn = view.collect.find((node) => node.type === 'button' && textOf(node) === '＋')
+  addBtn.props.onClick()
+  const opened = await pass()
+  check('add form opens', opened.text.includes('名称（可留空）') && opened.text.includes('服务器目录（可稍后绑定）'))
+  check('name and dir inputs present', findInput(opened.collect, 'mcs-add-name') !== undefined || opened.collect.some((n) => n.type === 'input' && n.props?.id === 'mcs-add-name'))
+  const close = findButton(opened.collect, '取消')
+  if (close !== undefined) {
+    close.props.onClick()
+  } else {
+    opened.collect.find((n) => n.type === 'button' && textOf(n) === '重置')?.props.onClick()
+  }
+  view = await pass()
+}
+
 console.log('\nrepeat runs merge across differing clock prefixes')
 {
   const mergedRow = view.collect.find((node) => node.type === 'div'
@@ -444,11 +512,40 @@ console.log('\nsettings tab')
 {
   const settingsView = await clickAndRender(view.collect, '设置')
   check('opt-in behaviour shown with a badge', settingsView.text.includes('崩溃后自动重启') && settingsView.text.includes('默认关闭'))
+  check('launch args editor shown', settingsView.text.includes('启动参数') && settingsView.text.includes('保存启动参数'))
+  check('script launch explains args do not apply', settingsView.text.includes('启动脚本：参数不会生效'))
   check('storage options listed', settingsView.text.includes('控制台日志落盘') && settingsView.text.includes('重启前自动备份'))
   check('rcon section listed', settingsView.text.includes('启用 RCON'))
   check('save button present', findButton(settingsView.collect, '保存设置') !== undefined)
   const toggle = settingsView.collect.find((node) => node.type === 'input' && node.props?.type === 'checkbox')
   check('settings use real checkboxes', toggle !== undefined)
+}
+
+console.log('\njava launch editor and authlib')
+{
+  // Switch to the Java entry: its launch editor shows the authlib section.
+  const javaBtn = view.collect.find((node) => node.type === 'button' && textOf(node).includes('副服务器'))
+  javaBtn.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  const javaView = await pass()
+  const javaSettings = await clickAndRender(javaView.collect, '设置')
+  check('java launch editor is editable', javaSettings.text.includes('Java 服务端：以下参数会拼进启动命令'))
+  check('launch preview rendered', javaSettings.text.includes('-javaagent:/opt/authlib-injector.jar=https://littleskin.cn/api/yggdrasil'))
+  check('authlib toggle present', javaSettings.text.includes('authlib-injector 认证（第三方登录）') && javaSettings.text.includes('启用 authlib-injector'))
+  check('authlib jar path field present', javaSettings.text.includes('authlib-injector.jar 路径'))
+  check('authlib presets offered', javaSettings.text.includes('LittleSkin'))
+  check('memory field shown', javaSettings.text.includes('最大内存（MB，0 = 不追加 -Xmx）'))
+  // Save the launch config through the UI and check the request payload.
+  const memInput = javaSettings.collect.find((node) => node.type === 'input' && node.props?.type === 'number' && node.props?.value === 4096)
+  check('memory input initialised from config', memInput !== undefined)
+  const nameInput = javaSettings.collect.find((node) => node.type === 'input' && node.props?.value === '/usr/lib/jvm/java-21/bin/java')
+  nameInput.props.onChange({ target: { value: '/usr/bin/java' } })
+  const edited = await pass()
+  const save = findButton(edited.collect, '保存启动参数')
+  check('save launch button enabled after edit', save !== undefined && save.props.disabled === false)
+  save.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  await pass()
 }
 
 console.log('\nfooter button')

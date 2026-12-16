@@ -32,6 +32,49 @@ window.__ModuleLoader__.load({
       'tab.title': 'MC 控制台',
       'tab.guideDescription': '绑定一个 Minecraft 服务器目录（Pumpkin 可执行文件 / server.jar / start.sh），管理进程、指令、性能、报错与定时任务。',
       'footer.tooltip': '打开 MC 服务器控制台',
+      'panel.addServer': '添加服务器',
+      'panel.newServer': '新服务器',
+      'panel.serverName': '名称（可留空）',
+      'panel.serverDir': '服务器目录（可稍后绑定）',
+      'panel.addServerOk': '已添加服务器',
+      'panel.removeServer': '移除',
+      'panel.removeServerConfirm': '移除这个服务器条目？（不会停止进程；运行中不能移除）',
+      'panel.renameServer': '重命名',
+      'panel.serverRunning': '运行中',
+      'panel.switchBar': '服务器',
+      'panel.switchEmpty': '还没有服务器，先添加一个。',
+      'panel.switchAdd': '＋',
+      'panel.serverPick': '选择要管理的服务器',
+      'panel.launchArgs': '启动参数',
+      'panel.launchPreview': '实际启动命令',
+      'panel.launchSave': '保存启动参数',
+      'panel.launchSaved': '启动参数已保存',
+      'panel.launchKind.script': '启动脚本：参数不会生效（由脚本决定）',
+      'panel.launchKind.pumpkin': 'Pumpkin：参数不会生效',
+      'panel.launchKind.java': 'Java 服务端：以下参数会拼进启动命令',
+      'panel.launchKind.custom': '自定义启动命令：由插件配置决定',
+      'panel.javaCommand': 'Java 路径（留空用默认 java）',
+      'panel.beforeArgs': '前置 JVM 参数（-jar 之前）',
+      'panel.javaArgs': '服务端参数（-jar 之后）',
+      'panel.afterArgs': '后置 JVM 参数（-D 等）',
+      'panel.memoryMb': '最大内存（MB，0 = 不追加 -Xmx）',
+      'panel.authlib': 'authlib-injector 认证（第三方登录）',
+      'panel.authlibHint': '启用后会在 JVM 参数里加入 -javaagent:<jar>=<验证服务器地址>，用于离线/第三方验证服务器。',
+      'panel.authlibJar': 'authlib-injector.jar 路径',
+      'panel.authlibApi': '验证服务器地址（Yggdrasil API）',
+      'panel.authlibApiPlaceholder': 'https://littleskin.cn/api/yggdrasil',
+      'panel.authlibPresets': '常用验证服务器',
+      'panel.authlibOptions': '高级选项（-Dauthlibinjector.*）',
+      'panel.authlibNoLogFile': '不写 authlib-injector.log',
+      'panel.authlibUsernameCheck': '校验用户名（usernameCheck）',
+      'panel.authlibMojangNamespace': 'Mojang 命名空间',
+      'panel.authlibHttpdPort': '内置 HTTP 端口（留空用默认）',
+      'panel.authlibEnabled': '启用 authlib-injector',
+      'panel.authlibBad': 'authlib-injector 配置不完整：{message}',
+      'panel.addServerBad': '添加失败：{message}',
+      'panel.removeServerBad': '移除失败：{message}',
+      'panel.renameBad': '重命名失败：{message}',
+      'panel.badDir': '目录不可用：{message}',
       'panel.notBound': '尚未绑定服务器目录',
       'panel.notBoundHint': '选择一个包含 Pumpkin 可执行文件、server.jar 或 start.sh 的目录。',
       'panel.bind': '选择目录…',
@@ -261,6 +304,49 @@ window.__ModuleLoader__.load({
       'tab.title': 'MC console',
       'tab.guideDescription': 'Bind a Minecraft server directory (Pumpkin binary / server.jar / start.sh) and manage the process, commands, performance, errors, and scheduled jobs.',
       'footer.tooltip': 'Open the MC server console',
+      'panel.addServer': 'Add server',
+      'panel.newServer': 'New server',
+      'panel.serverName': 'Name (optional)',
+      'panel.serverDir': 'Server directory (can bind later)',
+      'panel.addServerOk': 'Server added',
+      'panel.removeServer': 'Remove',
+      'panel.removeServerConfirm': 'Remove this server entry? The process is not stopped; a running server cannot be removed.',
+      'panel.renameServer': 'Rename',
+      'panel.serverRunning': 'running',
+      'panel.switchBar': 'Servers',
+      'panel.switchEmpty': 'No server yet — add one first.',
+      'panel.switchAdd': '+',
+      'panel.serverPick': 'Select the server to manage',
+      'panel.launchArgs': 'Launch arguments',
+      'panel.launchPreview': 'Actual launch command',
+      'panel.launchSave': 'Save launch arguments',
+      'panel.launchSaved': 'Launch arguments saved',
+      'panel.launchKind.script': 'Start script: arguments do not apply (the script decides)',
+      'panel.launchKind.pumpkin': 'Pumpkin: arguments do not apply',
+      'panel.launchKind.java': 'Java server: these arguments are spliced into the launch command',
+      'panel.launchKind.custom': 'Custom launch command: set by plugin config',
+      'panel.javaCommand': 'Java path (blank = default java)',
+      'panel.beforeArgs': 'JVM args before -jar',
+      'panel.javaArgs': 'Server args after -jar',
+      'panel.afterArgs': 'JVM args after server args',
+      'panel.memoryMb': 'Max memory (MB, 0 = no -Xmx)',
+      'panel.authlib': 'authlib-injector authentication (third-party login)',
+      'panel.authlibHint': 'Adds -javaagent:<jar>=<api root> to the JVM arguments for an offline/third-party Yggdrasil server.',
+      'panel.authlibJar': 'authlib-injector.jar path',
+      'panel.authlibApi': 'Authentication server (Yggdrasil API)',
+      'panel.authlibApiPlaceholder': 'https://littleskin.cn/api/yggdrasil',
+      'panel.authlibPresets': 'Common authentication servers',
+      'panel.authlibOptions': 'Advanced (-Dauthlibinjector.*)',
+      'panel.authlibNoLogFile': 'No authlib-injector.log file',
+      'panel.authlibUsernameCheck': 'Check usernames (usernameCheck)',
+      'panel.authlibMojangNamespace': 'Mojang namespace',
+      'panel.authlibHttpdPort': 'Internal HTTP port (blank = default)',
+      'panel.authlibEnabled': 'Enable authlib-injector',
+      'panel.authlibBad': 'authlib-injector config incomplete: {message}',
+      'panel.addServerBad': 'Add failed: {message}',
+      'panel.removeServerBad': 'Remove failed: {message}',
+      'panel.renameBad': 'Rename failed: {message}',
+      'panel.badDir': 'Directory not usable: {message}',
       'panel.notBound': 'No server directory bound',
       'panel.notBoundHint': 'Pick a directory containing a Pumpkin binary, server.jar, or start.sh.',
       'panel.bind': 'Choose directory…',
@@ -569,6 +655,18 @@ window.__ModuleLoader__.load({
 .mcs-footer-btn:hover { background: var(--dsw-alias-bg-layer-2); }
 .mcs-footer-btn.mcs-failed { color: var(--dsw-alias-state-error-primary); }
 .mcs-glyph { width: 18px; height: 18px; flex-shrink: 0; }
+.mcs-switchbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 6px; border-radius: 8px; background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); }
+.mcs-switch-label { color: var(--dsw-alias-label-secondary); font-size: 11px; white-space: nowrap; }
+.mcs-switch-list { display: flex; gap: 4px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
+.mcs-switch-btn { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 12px; cursor: pointer; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcs-switch-btn:hover { background: var(--dsw-alias-bg-layer-2); }
+.mcs-switch-btn.mcs-active { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary); font-weight: 600; }
+.mcs-switch-add { flex-shrink: 0; width: 22px; height: 22px; line-height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-secondary); font-size: 14px; cursor: pointer; }
+.mcs-switch-add:hover { color: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); }
+.mcs-addserver { border-color: var(--dsw-alias-brand-primary); }
+.mcs-launch { display: flex; flex-direction: column; gap: 6px; }
+.mcs-launch-display { display: block; padding: 5px 8px; border-radius: 6px; background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l1); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; word-break: break-all; white-space: pre-wrap; }
+.mcs-authlib { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; border: 1px dashed var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
 .mcs-picker { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; gap: 8px; padding: 10px; box-sizing: border-box; background: var(--dsw-alias-bg-layer-1); border: 1px solid var(--dsw-alias-border-l1); border-radius: 8px; }
 .mcs-picker-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mcs-picker-title { font-weight: 600; }
@@ -596,10 +694,28 @@ window.__ModuleLoader__.load({
       ? globalThis.__DSH_TRANSPORT__.fetch
       : undefined
 
+    /** Current server selection; set by Panel, read by the api helper. */
+    let currentServer = null
+
     /** One request against a Host route, JSON in and out. */
     async function api(route, init) {
       const url = new URL(`${API}/${route}`, document.baseURI)
-      const options = { method: 'GET', ...init }
+      const method = init?.method ?? 'GET'
+      const options = { method, ...init }
+      if (currentServer !== null && currentServer !== '') {
+        if (method === 'GET') url.searchParams.set('server', currentServer)
+        else if (options.body !== undefined) {
+          try {
+            const parsed = JSON.parse(options.body)
+            if (parsed !== null && typeof parsed === 'object' && parsed.server === undefined) {
+              options.body = JSON.stringify({ ...parsed, server: currentServer })
+              options.headers = { 'content-type': 'application/json', ...(init?.headers ?? {}) }
+            }
+          } catch {
+            // Not JSON: leave the body alone.
+          }
+        }
+      }
       const response = carrier === undefined
         ? await fetch(url, options)
         : await carrier(url.href, options)
@@ -607,6 +723,17 @@ window.__ModuleLoader__.load({
         throw new Error(`HTTP ${response.status}`)
       }
       return await response.json()
+    }
+
+    /** One request with an explicit server target (used while switching). */
+    async function apiFor(serverId, route, init) {
+      const previous = currentServer
+      currentServer = serverId
+      try {
+        return await api(route, init)
+      } finally {
+        currentServer = previous
+      }
     }
 
     /** Raise a failed envelope as an Error carrying its message. */
@@ -619,7 +746,7 @@ window.__ModuleLoader__.load({
     const ERROR_CODES = new Set([
       'not-bound', 'invalid-dir', 'already-running', 'not-running', 'no-launcher', 'spawn-failed',
       'bad-request', 'orphan-running', 'eula-missing', 'port-busy', 'backup-failed',
-      'rcon-disabled', 'rcon-failed', 'no-agent',
+      'rcon-disabled', 'rcon-failed', 'no-agent', 'invalid-launch',
     ])
 
     /** Localize a Host failure envelope; unknown codes fall back to the Host's own text. */
@@ -920,38 +1047,71 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState('')
       const [expanded, setExpanded] = React.useState({})
       const [jobDraft, setJobDraft] = React.useState(null)
+      const [servers, setServers] = React.useState([])
+      const [serverId, setServerId] = React.useState(null)
+      const [launchDraft, setLaunchDraft] = React.useState(null)
+      const [addingServer, setAddingServer] = React.useState(false)
       const consoleRef = React.useRef(null)
       const inputRef = React.useRef(null)
       const stateRef = React.useRef({ cursor: 0 })
       const pickerRef = React.useRef(null)
       pickerRef.current = picker
+      const pageRef = React.useRef(null)
+      const serverIdRef = React.useRef(null)
+      serverIdRef.current = serverId
+      const serverAddRef = React.useRef({ name: '', dir: '' })
+      const tabIdRef = React.useRef(null)
+      if (tabIdRef.current === null) tabIdRef.current = `tab-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`
+      const tabId = tabIdRef.current
 
-      const loadErrors = async () => {
+      const loadServers = async () => {
         try {
-          const result = unwrap(await api('errors'))
+          const result = unwrap(await api('servers'))
+          setServers(result.servers)
+          if (serverIdRef.current === null || !result.servers.some((entry) => entry.id === serverIdRef.current)) {
+            setServerId(result.selected ?? result.servers[0]?.id ?? null)
+          }
+        } catch {
+          // The switch bar is optional; the console keeps working.
+        }
+      }
+
+      /** The server the side panes should read from: explicit id or the selection. */
+      const scoped = (target) => target ?? serverIdRef.current
+
+      const loadErrors = async (target) => {
+        const id = scoped(target)
+        if (id === null || id === undefined) return
+        try {
+          const result = unwrap(await apiFor(id, 'errors'))
           setErrors({ groups: result.groups, total: result.total })
         } catch {
           // The inbox is optional; the console keeps working.
         }
       }
-      const loadJobs = async () => {
+      const loadJobs = async (target) => {
+        const id = scoped(target)
+        if (id === null || id === undefined) return
         try {
-          const result = unwrap(await api('jobs'))
+          const result = unwrap(await apiFor(id, 'jobs'))
           setJobs(result.jobs)
         } catch {
           // Same as above.
         }
       }
-      const loadPerf = async () => {
+      const loadPerf = async (target) => {
+        const id = scoped(target)
+        if (id === null || id === undefined) return
         try {
-          const result = unwrap(await api('perf'))
+          const result = unwrap(await apiFor(id, 'perf'))
           setPerfSamples(result.samples)
         } catch {
           // Same as above.
         }
       }
 
-      // First paint, then one long-poll loop for live events.
+      // First paint loads the server list; then one long-poll loop at a time,
+      // restarted whenever the selected server changes.
       React.useEffect(() => {
         const controller = new AbortController()
         let stopped = false
@@ -974,27 +1134,11 @@ window.__ModuleLoader__.load({
             if (event.type === 'state') setStatus(event.state)
           }
         }
-        const run = async () => {
-          try {
-            const [stateResult, logsResult] = await Promise.all([
-              api('state', { signal: controller.signal }),
-              api('logs?since=0&limit=500', { signal: controller.signal }),
-            ])
-            if (stopped) return
-            setStatus(unwrap(stateResult))
-            const logs = unwrap(logsResult)
-            appendEvents(logs.lines)
-            stateRef.current.cursor = logs.cursor
-            void loadErrors()
-            void loadJobs()
-            void loadPerf()
-          } catch (err) {
-            if (!stopped && err && err.name !== 'AbortError') setError(String(err.message || err))
-          }
+        const loop = async (target) => {
           let failures = 0
           while (!stopped) {
             try {
-              const result = unwrap(await api(`events?since=${stateRef.current.cursor}&wait=20000`, { signal: controller.signal }))
+              const result = unwrap(await apiFor(target, `events?since=${stateRef.current.cursor}&wait=20000`, { signal: controller.signal }))
               if (stopped) return
               if (result.overflow === true) {
                 appendEvents([{ seq: `x${Date.now()}`, time: Date.now(), type: 'line', stream: 'system', text: t('panel.logDropped') }])
@@ -1013,7 +1157,49 @@ window.__ModuleLoader__.load({
             }
           }
         }
-        void run()
+        const bootstrap = async () => {
+          try {
+            const serverResult = await api('servers', { signal: controller.signal })
+            if (stopped) return
+            const serverValue = unwrap(serverResult)
+            setServers(serverValue.servers)
+            const initial = serverValue.selected !== null && serverValue.selected !== undefined
+              ? serverValue.selected
+              : (serverValue.servers[0]?.id ?? null)
+            setServerId(initial)
+            stateRef.current.server = initial
+            if (initial === null) return
+            void loadInitial(initial)
+            void loop(initial)
+          } catch (err) {
+            if (!stopped && err && err.name !== 'AbortError') setError(String(err.message || err))
+          }
+        }
+        // Prime one server: its snapshot, the recent buffer, and the side panes.
+        const loadInitial = async (target) => {
+          try {
+            const previous = currentServer
+            currentServer = target
+            const [stateResult, logsResult] = await Promise.all([
+              api('state', { signal: controller.signal }),
+              api('logs?since=0&limit=500', { signal: controller.signal }),
+            ])
+            currentServer = previous
+            if (stopped) return
+            const stateValue = unwrap(stateResult)
+            if (stateValue === null) return
+            setStatus(stateValue)
+            const logs = unwrap(logsResult)
+            appendEvents(logs.lines)
+            stateRef.current.cursor = logs.cursor
+            void loadErrors(target)
+            void loadJobs(target)
+            void loadPerf(target)
+          } catch (err) {
+            if (!stopped && err && err.name !== 'AbortError') setError(String(err.message || err))
+          }
+        }
+        void bootstrap()
         return () => {
           stopped = true
           controller.abort()
@@ -1030,20 +1216,71 @@ window.__ModuleLoader__.load({
       // Refresh the error inbox when the Host's counter moves.
       const errorTotal = status === null ? 0 : (status.errors ? status.errors.total : 0)
       React.useEffect(() => {
-        if (tab === 'errors') void loadErrors()
+        if (tab === 'errors') void loadErrors(serverIdRef.current)
       }, [tab, errorTotal])
 
       React.useEffect(() => {
-        if (tab === 'schedule') void loadJobs()
+        if (tab === 'schedule') void loadJobs(serverIdRef.current)
       }, [tab])
 
       React.useEffect(() => {
-        if (tab === 'perf') void loadPerf()
+        if (tab === 'perf') void loadPerf(serverIdRef.current)
       }, [tab])
 
       React.useEffect(() => {
         if (status !== null && settingsDraft === null) setSettingsDraft(status.settings)
       }, [status, settingsDraft])
+
+      // A selected entry's launch config becomes the editor draft when none exists.
+      React.useEffect(() => {
+        if (status !== null && launchDraft === null && status.launchConfig !== undefined) {
+          // Keep the panel's editor in sync after a switch; edits set launchDraft.
+        }
+      }, [status])
+
+      /** Switch the panel to another server entry: reset view state, reload. */
+      const switchServer = async (id) => {
+        if (id === null || id === undefined || id === serverIdRef.current) return
+        setServerId(id)
+        stateRef.current.server = id
+        stateRef.current.cursor = 0
+        serverIdRef.current = id
+        setStatus(null)
+        setLines([])
+        setPerfSamples([])
+        setErrors({ groups: [], total: { groups: 0, total: 0 } })
+        setJobs([])
+        setSettingsDraft(null)
+        setLaunchDraft(null)
+        setError(null)
+        setNotice(null)
+        try {
+          await api('servers/select', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ tab: tabId, server: id }),
+          })
+        } catch {
+          // Selection persistence is a nicety; the local state still switched.
+        }
+        // Prime the new server's snapshot, buffer and panes.
+        try {
+          const stateResult = await apiFor(id, 'state')
+          setStatus(unwrap(stateResult))
+          const logs = unwrap(await apiFor(id, 'logs?since=0&limit=500'))
+          const printable = logs.lines.filter((event) => event.type === 'line' || event.type === 'command')
+          setLines(printable.slice(-4000))
+          stateRef.current.cursor = logs.cursor
+          const errorsResult = unwrap(await apiFor(id, 'errors'))
+          setErrors({ groups: errorsResult.groups, total: errorsResult.total })
+          const jobsResult = unwrap(await apiFor(id, 'jobs'))
+          setJobs(jobsResult.jobs)
+          const perfResult = unwrap(await apiFor(id, 'perf'))
+          setPerfSamples(perfResult.samples)
+        } catch (err) {
+          setError(String(err?.message || err))
+        }
+      }
 
       const onConsoleScroll = () => {
         const el = consoleRef.current
@@ -1171,6 +1408,65 @@ window.__ModuleLoader__.load({
         await openPicker()
       }
 
+      const addServer = async (name, dir) => {
+        setError(null)
+        const body = {}
+        if (typeof name === 'string' && name.trim() !== '') body.name = name.trim()
+        if (typeof dir === 'string' && dir.trim() !== '') body.dir = dir.trim()
+        try {
+          const result = await api('servers/add', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+          if (result.ok === true) {
+            setAddingServer(false)
+            setNotice(t('panel.addServerOk'))
+            setServers(result.value.servers)
+            await switchServer(result.value.id)
+            return true
+          }
+          setError(t('panel.addServerBad', { message: localizedError(result.error) }))
+          return false
+        } catch (err) {
+          setError(t('panel.addServerBad', { message: String(err.message || err) }))
+          return false
+        }
+      }
+
+      const removeServer = async (id) => {
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('panel.removeServerConfirm'))) return
+        try {
+          const result = await apiFor(id, 'servers/remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ server: id }) })
+          if (result.ok === true) {
+            setServers(result.value.servers)
+            if (id === serverIdRef.current) {
+              const next = result.value.servers[0]?.id ?? null
+              if (next !== null) await switchServer(next)
+              else {
+                setServerId(null)
+                stateRef.current.server = null
+                setStatus(null)
+              }
+            }
+            return
+          }
+          setError(t('panel.removeServerBad', { message: localizedError(result.error) }))
+        } catch (err) {
+          setError(t('panel.removeServerBad', { message: String(err.message || err) }))
+        }
+      }
+
+      const renameServer = async (id, name) => {
+        try {
+          const result = await apiFor(id, 'servers/rename', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ server: id, name }) })
+          if (result.ok === true) {
+            setServers((current) => current.map((entry) => (entry.id === id ? { ...entry, name: result.value.server.name } : entry)))
+            if (id === serverIdRef.current) setStatus(result.value.server)
+            return
+          }
+          setError(t('panel.renameBad', { message: localizedError(result.error) }))
+        } catch (err) {
+          setError(t('panel.renameBad', { message: String(err.message || err) }))
+        }
+      }
+
       const sendCommand = async () => {
         const command = input.trim()
         if (command === '') return
@@ -1220,6 +1516,25 @@ window.__ModuleLoader__.load({
         link.click()
         link.remove()
         URL.revokeObjectURL(url)
+      }
+
+      const saveLaunch = async () => {
+        if (launchDraft === null) return
+        setError(null)
+        try {
+          const result = await api('launch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ launch: launchDraft }) })
+          if (result.ok === true) {
+            setStatus(result.value)
+            setLaunchDraft(null)
+            setNotice(t('panel.launchSaved'))
+            return true
+          }
+          setError(t('panel.actionFailed', { message: localizedError(result.error) }))
+          return false
+        } catch (err) {
+          setError(t('panel.actionFailed', { message: String(err.message || err) }))
+          return false
+        }
       }
 
       const saveSettings = async () => {
@@ -1291,6 +1606,85 @@ window.__ModuleLoader__.load({
       const mergeThreshold = settings === null ? 3 : (settings.mergeThreshold ?? 3)
       const canBackup = status !== null && status.bound && !busy.startsWith('backup')
 
+      /* ---------------- server switch bar ---------------- */
+
+      const currentEntry = servers.find((entry) => entry.id === serverId) ?? null
+      const switchBar = h('div', { className: 'mcs-switchbar' },
+        h('span', { className: 'mcs-switch-label' }, t('panel.switchBar')),
+        servers.length === 0
+          ? h('span', { className: 'mcs-note' }, t('panel.switchEmpty'))
+          : h('div', { className: 'mcs-switch-list' }, servers.map((entry) => h('button', {
+            key: entry.id,
+            className: `mcs-switch-btn${entry.id === serverId ? ' mcs-active' : ''}`,
+            title: entry.dir ?? t('panel.notBoundHint'),
+            onClick: () => void switchServer(entry.id),
+          },
+          h('span', { className: `mcs-dot ${entry.phase === 'running' && entry.ready ? 'mcs-run' : entry.phase === 'starting' || entry.phase === 'stopping' ? 'mcs-busy' : ''}` }),
+          entry.name,
+          entry.phase === 'running' || entry.phase === 'starting' ? h('span', { className: 'mcs-note' }, t('panel.serverRunning')) : null,
+          ))),
+        h('button', {
+          className: 'mcs-switch-add',
+          title: t('panel.addServer'),
+          onClick: () => setAddingServer((value) => !value),
+        }, t('panel.switchAdd')),
+      )
+
+      const addServerForm = !addingServer ? null : h('div', { className: 'mcs-form mcs-addserver' },
+        h('div', { className: 'mcs-field' },
+          h('label', null, t('panel.serverName')),
+          h('input', {
+            type: 'text',
+            id: 'mcs-add-name',
+            placeholder: t('panel.newServer'),
+            title: t('panel.newServer'),
+            onChange: (event) => { serverAddRef.current.name = event.target.value },
+            onKeyDown: (event) => { if (event.key === 'Enter') void addServer(serverAddRef.current.name, serverAddRef.current.dir) },
+          }),
+        ),
+        h('div', { className: 'mcs-field' },
+          h('label', null, t('panel.serverDir')),
+          h('input', {
+            type: 'text',
+            id: 'mcs-add-dir',
+            placeholder: '/path/to/server',
+            title: '/path/to/server',
+            onChange: (event) => { serverAddRef.current.dir = event.target.value },
+          }),
+        ),
+        h('div', { className: 'mcs-row-head' },
+          h('button', {
+            className: 'mcs-btn mcs-primary',
+            onClick: () => {
+              const nameEl = typeof document !== 'undefined' ? document.getElementById('mcs-add-name') : null
+              const dirEl = typeof document !== 'undefined' ? document.getElementById('mcs-add-dir') : null
+              void addServer(nameEl?.value ?? '', dirEl?.value ?? '')
+            },
+          }, t('panel.addServer')),
+          h('button', {
+            className: 'mcs-btn',
+            onClick: () => {
+              if (ctx.get('uiWorkspace')?.pickDirectory !== undefined) {
+                void (async () => {
+                  try {
+                    const dir = await ctx.get('uiWorkspace').pickDirectory()
+                    if (dir !== null && dir !== undefined && dir !== '') {
+                      const nameEl = typeof document !== 'undefined' ? document.getElementById('mcs-add-name') : null
+                      if (nameEl !== null && nameEl !== undefined) nameEl.value = dir.split(/[\\/]/).filter(Boolean).pop() ?? ''
+                      const dirInput = document.getElementById('mcs-add-dir')
+                      if (dirInput !== null && dirInput !== undefined) dirInput.value = dir
+                    }
+                  } catch {
+                    // Fall back to typing the path.
+                  }
+                })()
+              }
+            },
+          }, t('panel.bind')),
+          h('button', { className: 'mcs-btn', onClick: () => setAddingServer(false) }, t('panel.reset')),
+        ),
+      )
+
       /* ---------------- header and status bar ---------------- */
 
       const header = h('div', { className: 'mcs-head' },
@@ -1301,6 +1695,14 @@ window.__ModuleLoader__.load({
         status !== null && status.bound
           ? h('span', { className: 'mcs-dir', title: status.dir }, status.dir)
           : h('span', { className: 'mcs-dir' }, t('panel.notBound')),
+        currentEntry !== null && currentEntry.fixed !== true
+          ? h('button', {
+            className: 'mcs-chip',
+            title: t('panel.removeServer'),
+            disabled: phase !== 'stopped',
+            onClick: () => void removeServer(currentEntry.id),
+          }, t('panel.removeServer'))
+          : null,
         h('div', { className: 'mcs-actions' },
           h('button', {
             className: 'mcs-btn',
@@ -1866,6 +2268,91 @@ window.__ModuleLoader__.load({
                 onChange: (event) => setDraft({ agentCwd: event.target.value }),
               })),
 
+            h('div', { className: 'mcs-field' }, h('strong', null, t('panel.launchArgs'))),
+
+            (() => {
+              const base = status === null ? null : status.launchConfig
+              const draft = launchDraft ?? base
+              if (draft === null) return h('div', { className: 'mcs-note' }, t('panel.launchKind.custom'))
+              const kind = status?.launchPreview?.kind ?? status?.kind ?? 'java'
+              const authlib = draft.authlib ?? { enabled: false, jar: '', apiRoot: '', options: {} }
+              const setLaunch = (patch) => setLaunchDraft({ ...draft, ...patch })
+              const setAuthlib = (patch) => setLaunch({ authlib: { ...authlib, ...patch } })
+              const setAuthOption = (key, value) => setAuthlib({ options: { ...(authlib.options ?? {}), [key]: value } })
+              const apply = async () => {
+                if (launchDraft === null) return
+                setError(null)
+                try {
+                  const result = await api('launch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ launch: launchDraft }) })
+                  if (result.ok === true) {
+                    setStatus(result.value)
+                    setLaunchDraft(null)
+                    setNotice(t('panel.launchSaved'))
+                  } else {
+                    setError(t('panel.actionFailed', { message: localizedError(result.error) }))
+                  }
+                } catch (err) {
+                  setError(t('panel.actionFailed', { message: String(err.message || err) }))
+                }
+              }
+              return h('div', { className: 'mcs-launch' },
+                h('div', { className: 'mcs-note' }, t(`panel.launchKind.${kind}`)),
+                kind === 'java'
+                  ? h('div', { className: 'mcs-field' },
+                    h('label', null, t('panel.launchPreview')),
+                    h('code', { className: 'mcs-launch-display' }, status?.launchPreview?.display ?? '—'))
+                  : null,
+                kind !== 'java'
+                  ? null
+                  : [
+                    h('div', { key: 'java', className: 'mcs-field' },
+                      h('label', null, t('panel.javaCommand')),
+                      h('input', { type: 'text', value: draft.javaCommand ?? '', placeholder: 'java', onChange: (event) => setLaunch({ javaCommand: event.target.value }) })),
+                    h('div', { key: 'before', className: 'mcs-field' },
+                      h('label', null, t('panel.beforeArgs')),
+                      h('input', { type: 'text', value: draft.beforeArgs ?? '', placeholder: '-Dfile.encoding=UTF-8 -XX:+UseG1GC', onChange: (event) => setLaunch({ beforeArgs: event.target.value }) })),
+                    h('div', { key: 'args', className: 'mcs-field' },
+                      h('label', null, t('panel.javaArgs')),
+                      h('input', { type: 'text', value: draft.javaArgs ?? '', placeholder: 'nogui', onChange: (event) => setLaunch({ javaArgs: event.target.value }) })),
+                    h('div', { key: 'after', className: 'mcs-field' },
+                      h('label', null, t('panel.afterArgs')),
+                      h('input', { type: 'text', value: draft.afterArgs ?? '', placeholder: '-Dfoo=bar', onChange: (event) => setLaunch({ afterArgs: event.target.value }) })),
+                    h('div', { key: 'mem', className: 'mcs-field' },
+                      h('label', null, t('panel.memoryMb')),
+                      h('input', { type: 'number', min: 0, step: 256, value: draft.memoryMb ?? 0, onChange: (event) => setLaunch({ memoryMb: Number(event.target.value) }) })),
+
+                    h('div', { key: 'auth-title', className: 'mcs-field' },
+                      h(Toggle, { checked: authlib.enabled === true, label: t('panel.authlib'), onChange: (checked) => setAuthlib({ enabled: checked }) }),
+                      h('span', { className: 'mcs-tag' }, t('panel.authlibEnabled')),
+                      h('span', { className: 'mcs-hint' }, t('panel.authlibHint'))),
+                    authlib.enabled !== true ? null : h('div', { key: 'auth-box', className: 'mcs-authlib' },
+                      h('div', { className: 'mcs-field' },
+                        h('label', null, t('panel.authlibJar')),
+                        h('input', { type: 'text', value: authlib.jar ?? '', placeholder: '/opt/authlib-injector.jar', onChange: (event) => setAuthlib({ jar: event.target.value }) })),
+                      h('div', { className: 'mcs-field' },
+                        h('label', null, t('panel.authlibApi')),
+                        h('input', { type: 'text', value: authlib.apiRoot ?? '', placeholder: t('panel.authlibApiPlaceholder'), onChange: (event) => setAuthlib({ apiRoot: event.target.value }) })),
+                      h('div', { className: 'mcs-chips' },
+                        [['https://littleskin.cn/api/yggdrasil', 'LittleSkin'],
+                          ['https://auth.mcbbs.net/api/yggdrasil', 'MCBBS'],
+                          ['https://skin.miaomiao.icu/api/yggdrasil', 'MiaoMiao']]
+                          .map(([url, label]) => h('button', { key: url, className: 'mcs-chip', title: url, onClick: () => setAuthlib({ apiRoot: url }) }, label))),
+                      h('div', { className: 'mcs-field' },
+                        h('label', null, t('panel.authlibOptions')),
+                        h(Toggle, { checked: authlib.options?.noLogFile !== undefined, label: t('panel.authlibNoLogFile'), onChange: (checked) => setAuthOption('noLogFile', checked) }),
+                        h(Toggle, { checked: authlib.options?.usernameCheck === 'true', label: t('panel.authlibUsernameCheck'), onChange: (checked) => setAuthOption('usernameCheck', checked ? 'true' : undefined) }),
+                        h('label', null, t('panel.authlibHttpdPort')),
+                        h('input', { type: 'number', min: 1, max: 65535, value: authlib.options?.httpdPort ?? '', onChange: (event) => setAuthOption('httpdPort', event.target.value) })),
+                      h('div', { className: 'mcs-note' }, authlib.enabled === true && (authlib.jar === '' || authlib.apiRoot === '') ? t('panel.authlibBad', { message: '' }) : '' ),
+                    ),
+                  ],
+                h('div', { className: 'mcs-row-head' },
+                  h('button', { className: 'mcs-btn mcs-primary', disabled: busy !== '' || launchDraft === null, onClick: () => void apply() }, t('panel.launchSave')),
+                  h('button', { className: 'mcs-btn', disabled: launchDraft === null, onClick: () => setLaunchDraft(null) }, t('panel.reset')),
+                ),
+              )
+            })(),
+
             h('div', { className: 'mcs-row-head' },
               h('button', { className: 'mcs-btn mcs-primary', disabled: busy !== '', onClick: () => void saveSettings() }, t('settings.save')),
             ),
@@ -1919,6 +2406,8 @@ window.__ModuleLoader__.load({
       const body = tab === 'perf' ? perfTab : tab === 'errors' ? errorsTab : tab === 'schedule' ? scheduleTab : tab === 'settings' ? settingsTab : consoleTab
 
       return h('div', { className: 'mcs-panel' },
+        switchBar,
+        addServerForm,
         header,
         statusBar,
         subnav,

@@ -4,13 +4,17 @@
 
 在右侧边栏管理一个 Minecraft 服务器：绑定目录（Pumpkin 可执行文件、`server.jar` 或 `start.sh`）后即可启动、关闭、重启，发送控制台指令，并实时跟随输出。面板顶部的子导航把能力分成五个分区。
 
+## 多服务器
+
+面板顶部的切换条列出所有条目，点击按钮切换当前管理的服务器（每个条目有自己的状态、日志、性能、报错、计划任务与启动参数）。`＋` 添加条目，可填名称与目录；重复目录会被拒绝。默认条目不能改绑目录，非默认条目停止后可移除。每个浏览器的选择会记住，刷新后恢复。
+
 ## 分区
 
 - **控制台**：按等级过滤（全部 / INFO / WARN / 只看错误），关键字或正则搜索，保留 ANSI 彩色输出，连续 3 次以上的重复行折叠为一行并显示次数，悬停显示时间范围，点击展开每一次。比较时忽略服务端自己的时间戳与线程前缀（`[00:41:45 INFO]:`、`[12:00:01] [Server thread/WARN]:`），因此仅前缀不同的同类播报也会合并。状态栏用括号显示在线人数与最大人数，例如 `（2/300）`，同时显示运行时长、CPU、内存与日志行数。
 - **性能**：采样 CPU 占用、内存 RSS 与 `-Xmx` 上限、线程数、在线人数、磁盘剩余，并绘制 CPU 与内存走势。
 - **报错**：把控制台里的失败按「插件」与「原因」归类（空指针、类型转换、依赖缺失、调度器、数据库、网络、配置、权限、世界/区块、启动等），统计次数与最近出现时间，可展开查看示例日志与堆栈；「新建对话」会创建一个新会话，把分类后的报错、日志片段与堆栈交给智能体，提示词要求给出根因判断、修复步骤、风险与验证方式。
 - **计划**：创建多个定时任务，触发方式为「每 N 秒」「Cron 表达式」或「指定时间」；任务可发送控制台指令、启动、关闭、重启、备份世界，并可勾选「同时调用智能体」把提示词送给一个新会话（提示词支持 `{dir}`、`{phase}`、`{players}`、`{maxPlayers}`、`{errors}`、`{time}` 占位符）。
-- **设置**：集中开关会影响服务器行为或占用磁盘的功能，并调整采样与人数刷新间隔。
+- **设置**：集中开关会影响服务器行为或占用磁盘的功能，并调整采样与人数刷新间隔；另有「启动参数」编辑 Java 路径、JVM 前后置参数、服务端参数、最大内存，以及 authlib-injector 快捷配置（jar 路径 + 验证服务器地址 → `-javaagent:<jar>=<url>` 与 `-Dauthlibinjector.*`）。
 
 ## 默认关闭的功能
 
@@ -24,4 +28,4 @@
 
 ## 智能体工具
 
-面板的每一项操作都有对应的 `mc_server` 工具动作：`status`、`start`、`stop`、`restart`、`command`、`logs`、`bind`、`drop-orphan`、`perf`、`errors`、`errors-task`、`schedule-list`、`schedule-save`、`schedule-delete`、`schedule-toggle`、`schedule-run`、`settings-get`、`settings-set`、`backup`、`players`。
+面板的每一项操作都有对应的 `mc_server` 工具动作：`servers`、`server-add`、`server-remove`、`server-rename`、`server-select`；`status`、`start`、`stop`、`restart`、`command`、`logs`、`bind`、`drop-orphan`、`perf`、`errors`、`errors-task`、`schedule-list`、`schedule-save`、`schedule-delete`、`schedule-toggle`、`schedule-run`、`launch-get`、`launch-set`、`settings-get`、`settings-set`、`backup`、`players`。按服务器的动作可带 `server` 指定条目。
