@@ -81,6 +81,7 @@ window.__ModuleLoader__.load({
       'panel.rebind': '换目录…',
       'panel.bindPrompt': '输入服务器目录的绝对路径：',
       'panel.bindFailed': '绑定失败：{message}',
+      'panel.bindRunning': '绑定失败：{message} 正在运行的条目不能改绑；请先关闭它，或用「＋」添加一个新服务器再绑定该目录。',
       'panel.actionFailed': '操作失败：{message}',
       'panel.start': '启动',
       'panel.stop': '关闭',
@@ -252,7 +253,7 @@ window.__ModuleLoader__.load({
       'settings.agentCwd': '智能体工作目录（留空用服务器目录）',
       'error.not-bound': '尚未绑定服务器目录，请先绑定。',
       'error.invalid-dir': '目录不可用：{message}',
-      'error.already-running': '服务器已在运行中。',
+      'error.already-running': '服务器已在运行中；停止后才能更换目录或启动参数。',
       'error.not-running': '服务器未在运行。',
       'error.no-launcher': '未找到启动方式：{message}',
       'error.spawn-failed': '启动失败：{message}',
@@ -353,6 +354,7 @@ window.__ModuleLoader__.load({
       'panel.rebind': 'Change directory…',
       'panel.bindPrompt': 'Enter the absolute path of the server directory:',
       'panel.bindFailed': 'Binding failed: {message}',
+      'panel.bindRunning': 'Binding failed: {message} A running entry cannot be rebound: stop it first, or add a new server with + and bind the directory there.',
       'panel.actionFailed': 'Action failed: {message}',
       'panel.start': 'Start',
       'panel.stop': 'Stop',
@@ -524,7 +526,7 @@ window.__ModuleLoader__.load({
       'settings.agentCwd': 'Agent working directory (blank = server directory)',
       'error.not-bound': 'No server directory is bound yet.',
       'error.invalid-dir': 'Directory not usable: {message}',
-      'error.already-running': 'The server is already running.',
+      'error.already-running': 'The server is running; stop it before changing its directory or launch arguments.',
       'error.not-running': 'The server is not running.',
       'error.no-launcher': 'No way to launch the server: {message}',
       'error.spawn-failed': 'Could not start the server: {message}',
@@ -1334,7 +1336,10 @@ window.__ModuleLoader__.load({
             setPicker(null)
             return true
           }
-          const message = t('panel.bindFailed', { message: localizedError(result.error) })
+          const localized = localizedError(result.error)
+          const message = result.error && result.error.code === 'already-running'
+            ? t('panel.bindRunning', { message: localized })
+            : t('panel.bindFailed', { message: localized })
           if (pickerRef.current !== null) setPicker((current) => (current === null ? null : { ...current, error: message }))
           else setError(message)
           return false
@@ -1394,6 +1399,12 @@ window.__ModuleLoader__.load({
 
       const bindDirectory = async () => {
         setError(null)
+        // A running server owns its directory: rebinding would change what the
+        // panel is managing mid-flight. Say so before opening the picker.
+        if (status !== null && (status.phase === 'running' || status.phase === 'starting' || status.phase === 'stopping')) {
+          setError(t('panel.bindRunning', { message: t('error.already-running') }))
+          return
+        }
         const workspace = ctx.get('uiWorkspace')
         if (workspace !== undefined && typeof workspace.pickDirectory === 'function') {
           try {

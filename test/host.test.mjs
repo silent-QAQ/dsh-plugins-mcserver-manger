@@ -185,6 +185,22 @@ console.log('\nbind')
   check('plugin jar discovered', state.capabilities.agent === true)
 }
 
+console.log('\nbind guards while a server is running')
+{
+  // Starting the bound entry: binding another directory must now be refused.
+  const started = await api('start', { method: 'POST', body: { server: PRIMARY } })
+  check('primary started for bind guard', started.body.ok === true, started.body)
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'mcs-rebind-'))
+  fs.writeFileSync(path.join(other, 'start.sh'), '#!/bin/bash\necho x\n')
+  fs.chmodSync(path.join(other, 'start.sh'), 0o755)
+  const refused = await api('bind', { method: 'POST', body: { server: PRIMARY, dir: other } })
+  check('bind refused while running', refused.body.ok === false && refused.body.error.code === 'already-running', refused.body)
+  check('bind failure keeps the old directory', (await getState(PRIMARY)).dir === SERVER)
+  const stopped = await api('stop', { method: 'POST', body: { server: PRIMARY, force: true } })
+  check('stop accepted after the guard test', stopped.body.ok === true, stopped.body)
+  check('returns to stopped', await waitFor(async () => (await getState(PRIMARY)).phase === 'stopped'))
+}
+
 console.log('\nstart and readiness')
 {
   const started = await api('start', { method: 'POST', body: { server: PRIMARY } })
