@@ -1,5 +1,5 @@
 /**
- * Host half of the MC server console bundle.
+ * Host half of the MC server console bundle. (v3.0.1: authlib URL rule relaxed for LAN/IP.)
  *
  * Owns one bound Minecraft server directory and (optionally) its running
  * server process — Pumpkin or a Java `server.jar` — captures console output,
@@ -29,11 +29,35 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
-import { causeOf, classifyLine, isExceptionHeader, pluginNamesFromJars } from './lib/errors.js'
-import { diskFree, parseXmx, readXmxFromCmdline, sampleProcess } from './lib/proc.js'
-import { buildJavaLaunch, validateAuthlib, validateAuthlibUrl } from './lib/launch.js'
-import { nextRunOf, validateJob } from './lib/schedule.js'
-import { isStackContinuation, parseMeta, stripAnsi } from './lib/text.js'
+// Library helpers live in ./lib. They are loaded at module evaluation time
+// through URL-versioned dynamic imports so an edit to lib/*.js is picked up
+// whenever this module is re-evaluated: Node's ESM cache is keyed by URL, and
+// HMR only re-imports the entry file, so a plain static import would keep the
+// first version of the library alive for the life of the process.
+
+/** Load one lib module, cache-busted by the file's mtime when it exists. */
+async function loadLib(relative) {
+  const url = new URL(relative, import.meta.url)
+  try {
+    const stat = fs.statSync(url)
+    url.searchParams.set('v', String(stat.mtimeMs))
+  } catch {
+    // A missing file falls back to the plain URL and surfaces a normal import error.
+  }
+  return await import(url.href)
+}
+
+const errorsLib = await loadLib('./lib/errors.js')
+const procLib = await loadLib('./lib/proc.js')
+const launchLib = await loadLib('./lib/launch.js')
+const scheduleLib = await loadLib('./lib/schedule.js')
+const textLib = await loadLib('./lib/text.js')
+
+const { causeOf, classifyLine, isExceptionHeader, pluginNamesFromJars } = errorsLib
+const { diskFree, parseXmx, readXmxFromCmdline, sampleProcess } = procLib
+const { buildJavaLaunch, validateAuthlib, validateAuthlibUrl } = launchLib
+const { nextRunOf, validateJob } = scheduleLib
+const { isStackContinuation, parseMeta, stripAnsi } = textLib
 
 /** Services this plugin needs before it activates. */
 export const inject = ['connection', 'tools']

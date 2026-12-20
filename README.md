@@ -68,7 +68,7 @@ ${java}  ${beforeArgs}  -jar ${jar}  ${server args}  ${authlib}  ${afterArgs}  [
 - `memoryMb`：大于 0 且命令里没有 `-Xmx` 时自动追加 `-Xmx<N>M`。
 - **authlib-injector 快捷配置**：打开开关，填写 `authlib-injector.jar` 路径与验证服务器地址（如 `https://littleskin.cn/api/yggdrasil`），面板会生成
   `-javaagent:<jar>=<验证服务器地址>` 以及可选的高级参数（`-Dauthlibinjector.noLogFile`、`-Dauthlibinjector.usernameCheck`、`-Dauthlibinjector.httpdPort` 等）；
-  地址校验要求 http(s)，外网必须 https，且拒绝内嵌用户名密码。面板提供 LittleSkin 等常用地址的一键填入。
+  地址校验：`http(s)` 均可；只有**公网域名**要求 https，内网（RFC1918）、回环与 IP 直连允许明文 http（自建 Yggdrasil 常见）；拒绝内嵌用户名密码。面板提供 LittleSkin 等常用地址的一键填入。
 - 参数会实际展示在「实际启动命令」里，保存前就能确认拼接结果；面板还会提示 `-Xmx` 是否被重复指定。
 - 配置随服务器条目持久化到 `state.json`；停止状态下才能修改。
 - 命令按 shell 风格引号切分，路径带空格时用引号包住即可；`javaCommand` 可带自己的参数前缀。

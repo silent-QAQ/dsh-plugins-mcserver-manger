@@ -425,6 +425,15 @@ console.log('\nlaunch arguments and authlib-injector')
   // Reject invalid authlib configs before accepting them.
   const badUrl = await api('launch', { method: 'POST', body: { server: jid, launch: { authlib: { enabled: true, jar: '/opt/authlib-injector.jar', apiRoot: 'ftp://example.com' } } } })
   check('non-http api root rejected', badUrl.body.ok === false, badUrl.body)
+  // A self-hosted Yggdrasil on a bare IP works over plain http.
+  const ipUrl = await api('launch', { method: 'POST', body: { server: jid, launch: { authlib: { enabled: true, jar: '/opt/authlib-injector.jar', apiRoot: 'http://43.248.3.131:33441/api/yggdrasil' } } } })
+  check('plain-http bare IP accepted', ipUrl.body.ok === true, ipUrl.body)
+  const privateHost = await api('launch', { method: 'POST', body: { server: jid, launch: { authlib: { enabled: true, jar: '/opt/authlib-injector.jar', apiRoot: 'http://192.168.1.5:8080/api/yggdrasil' } } } })
+  check('plain-http LAN host accepted', privateHost.body.ok === true, privateHost.body)
+  const publicHttp = await api('launch', { method: 'POST', body: { server: jid, launch: { authlib: { enabled: true, jar: '/opt/authlib-injector.jar', apiRoot: 'http://littleskin.cn/api/yggdrasil' } } } })
+  check('plain-http public domain still rejected', publicHttp.body.ok === false && /https/i.test(publicHttp.body.error.message), publicHttp.body)
+  // The authlib config merges with the saved one, so clear the jar first.
+  await api('launch', { method: 'POST', body: { server: jid, launch: { authlib: { enabled: false, jar: '' } } } })
   const missingJar = await api('launch', { method: 'POST', body: { server: jid, launch: { authlib: { enabled: true, apiRoot: 'https://littleskin.cn/api/yggdrasil' } } } })
   check('enabled authlib requires a jar', missingJar.body.ok === false, missingJar.body)
   const badJar = await api('launch', { method: 'POST', body: { server: jid, launch: { authlib: { enabled: true, jar: '/opt/authlib', apiRoot: 'https://littleskin.cn/api/yggdrasil' } } } })
@@ -445,7 +454,9 @@ console.log('\nlaunch arguments and authlib-injector')
   check('jar args follow -jar', display.indexOf('-jar server.jar nogui --port 35565') >= 0, display)
   check('authlib -javaagent present', display.includes('-javaagent:/opt/authlib-injector.jar=https://littleskin.cn/api/yggdrasil'), display)
   check('authlib option flags emitted', display.includes('-Dauthlibinjector.noLogFile') && display.includes('-Dauthlibinjector.usernameCheck=true') && display.includes('-Dauthlibinjector.httpdPort=25590'), display)
-  check('afterArgs appended last', display.endsWith('-Dfoo=bar -Xmx4096M'), display)
+  check('all JVM args precede -jar', display.indexOf('-Dfoo=bar') < display.indexOf('-jar server.jar')
+    && display.indexOf('-Xmx4096M') < display.indexOf('-jar server.jar')
+    && display.indexOf('-javaagent:') < display.indexOf('-jar server.jar'), display)
   check('auto -Xmx appended after args', display.includes('-Xmx4096M'), display)
 
   // Starting the java entry must not crash: `java` is likely absent, so only the spawn error path matters.
